@@ -95,8 +95,11 @@ $effect.root(() => {
 
 // persist on every change, written to storage at most once an animation
 // frame: a drag of the source's region changes the request on every pointer
-// move, some 120 writes a second (cadenza-audio #1182). A write still due as
-// the page is hidden or left is made then, so the last change is kept.
+// move, some 120 writes a second (cadenza-audio #1182). Only the write is
+// held back: the JSON is still built on each change, since reading the state
+// whole is what makes the effect see a nested field change. A hidden page
+// runs no animation frame, so a change made while hidden is written at once,
+// and one still due as the page hides or is left is written then.
 let unsaved: string | null = null;
 let saveQueued = 0;
 function saveNow() {
@@ -121,6 +124,7 @@ $effect.root(() => {
 			request: app.request
 		};
 		unsaved = JSON.stringify(data);
-		if (!saveQueued) saveQueued = requestAnimationFrame(saveNow);
+		if (document.hidden) saveNow();
+		else if (!saveQueued) saveQueued = requestAnimationFrame(saveNow);
 	});
 });
