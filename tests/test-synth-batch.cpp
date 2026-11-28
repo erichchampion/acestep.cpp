@@ -157,14 +157,30 @@ int main() {
         CHECK(r.seed == std::numeric_limits<long long>::max());
         CHECK(r.lm_seed == -9223372036854775807LL);
     }
+    // A take's seed follows its request's, and a seed at the most wraps to 0
+    // rather than overflowing to a negative one, which means random; an
+    // unresolved -1 is kept as it was.
+    {
+        const long long most = std::numeric_limits<long long>::max();
+        CHECK(request_take_seed(5, 3) == 8);
+        CHECK(request_take_seed(most, 0) == most);
+        CHECK(request_take_seed(most, 1) == 0);
+        CHECK(request_take_seed(most - 1, 2) == 0);
+        CHECK(request_take_seed(-1, 0) == -1);
+        CHECK(request_take_seed(-1, 1) == 0);
+    }
     // An empty array is a batch of nothing, parsed for its caller to refuse,
-    // not malformed JSON; an array holding a non-object still is.
+    // not malformed JSON; an array holding a non-object, or a root that is
+    // neither, still is, and then nothing is appended.
     {
         std::vector<AceRequest> reqs;
         CHECK(request_parse_json_array("[]", &reqs));
         CHECK(reqs.empty());
         CHECK(!request_parse_json_array("[1]", &reqs));
         CHECK(!request_parse_json_array("[", &reqs));
+        CHECK(!request_parse_json_array("null", &reqs));
+        CHECK(!request_parse_json_array("[{}, 1]", &reqs));
+        CHECK(reqs.empty());
         CHECK(request_parse_json_array("{}", &reqs));
         CHECK(reqs.size() == 1);
     }

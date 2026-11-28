@@ -101,7 +101,7 @@ Output:
 Server:
   --host <addr>           Listen address (default: 127.0.0.1)
   --port <N>              Listen port (default: 8080)
-  --max-batch <N>         LM batch limit (default: 1)
+  --max-batch <N>         LM batch limit, 1..9 (default: 1)
   --max-seq <N>           KV cache size (default: 8192)
 
 Debug:

@@ -866,8 +866,8 @@ int ace_lm_generate(AceLm *            ctx,
         if (!batch_codes[b].empty()) {
             out[b].audio_codes = batch_codes[b];
         }
-        out[b].seed          = dit_seed + b;
-        out[b].lm_seed       = req->lm_seed + b;
+        out[b].seed          = request_take_seed(dit_seed, b);
+        out[b].lm_seed       = request_take_seed(req->lm_seed, b);
         out[b].lm_batch_size = 1;  // each output is a standalone enriched request
 
         // Backend-driven flag: report what was actually applied. Inspire

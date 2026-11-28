@@ -367,11 +367,13 @@ bool request_parse_json_array(const char * json, std::vector<AceRequest> * out) 
 
     yyjson_val * root = yyjson_doc_get_root(doc);
 
+    // Parsed aside, so a failure appends nothing to what `out` holds.
+    std::vector<AceRequest> parsed;
     if (yyjson_is_obj(root)) {
         AceRequest r;
         request_init(&r);
         request_parse_obj(root, &r);
-        out->push_back(r);
+        parsed.push_back(r);
     } else if (yyjson_is_arr(root)) {
         size_t       idx, max;
         yyjson_val * val;
@@ -383,7 +385,7 @@ bool request_parse_json_array(const char * json, std::vector<AceRequest> * out) 
             AceRequest r;
             request_init(&r);
             request_parse_obj(val, &r);
-            out->push_back(r);
+            parsed.push_back(r);
         }
     } else {
         yyjson_doc_free(doc);
@@ -391,6 +393,7 @@ bool request_parse_json_array(const char * json, std::vector<AceRequest> * out) 
     }
 
     yyjson_doc_free(doc);
+    out->insert(out->end(), parsed.begin(), parsed.end());
     // A valid empty array is parsed, as nothing: its caller says it is empty,
     // not that it is malformed (cadenza-audio #1182).
     return true;

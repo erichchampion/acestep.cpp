@@ -162,12 +162,25 @@ bool request_write(const AceRequest * r, const char * path, const RequestJsonExt
 std::string request_to_json(const AceRequest * r, bool sparse = true, const RequestJsonExtra & extra = {});
 
 // Parse JSON: single object {} or array [{}, ...] into a vector.
-// Returns false on malformed JSON or an array holding a non-object; a valid
-// empty array returns true with nothing appended, for the caller to refuse.
+// Returns false on malformed JSON, a root that is neither object nor array,
+// or an array holding a non-object, and then appends nothing; a valid empty
+// array returns true with nothing appended, for the caller to refuse.
 bool request_parse_json_array(const char * json, std::vector<AceRequest> * out);
 
 // Dump human-readable summary to stream (debug)
 void request_dump(const AceRequest * r, FILE * f);
+
+// The seed of take i of a request seeded `base`: base + i. A resolved base
+// wraps within int64's non-negative range, so one at or near INT64_MAX --
+// where the parser holds a larger one -- never overflows into a negative
+// seed, which means random (cadenza-audio #1182). A negative base, one no
+// caller resolved, is kept as before: it can't overflow upward.
+inline int64_t request_take_seed(int64_t base, int i) {
+    if (base < 0) {
+        return base + i;
+    }
+    return (int64_t) (((uint64_t) base + (uint64_t) i) & (uint64_t) INT64_MAX);
+}
 
 // Resolve seed: if negative, replace with a hardware random value.
 void request_resolve_seed(AceRequest * r);

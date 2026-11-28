@@ -38,7 +38,7 @@ static void synth_batch_expand(std::vector<AceRequest> &  reqs,
         const long long base_seed = reqs[ri].seed;
         for (int i = 0; i < batch.takes[ri]; i++) {
             AceRequest r = reqs[ri];
-            r.seed       = base_seed + i;
+            r.seed       = request_take_seed(base_seed, i);
             group.push_back(r);
             take_request.push_back(ri);
             if (take_index) {

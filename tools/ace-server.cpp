@@ -1839,7 +1839,7 @@ static void usage(const char * prog) {
             "Server:\n"
             "  --host <addr>           Listen address (default: 127.0.0.1)\n"
             "  --port <N>              Listen port (default: 8080; 0: a free one, said)\n"
-            "  --max-batch <N>         LM batch limit (default: %d)\n"
+            "  --max-batch <N>         LM batch limit, 1..%d (default: %d)\n"
             "  --max-seq <N>           KV cache size (default: %d)\n"
             "\n"
             "Debug:\n"
@@ -1847,7 +1847,7 @@ static void usage(const char * prog) {
             "  --no-fa                 Disable flash attention\n"
             "  --no-batch-cfg          Split CFG into two separate forwards (LM + DiT)\n"
             "  --clamp-fp16            Clamp hidden states to FP16 range\n",
-            prog, synth_d.vae_chunk, synth_d.vae_overlap, g_max_batch, lm_d.max_seq);
+            prog, synth_d.vae_chunk, synth_d.vae_overlap, kMaxLmBatch, g_max_batch, lm_d.max_seq);
 }
 
 static int server_main(int argc, char ** argv) {
@@ -1981,12 +1981,13 @@ static int server_main(int argc, char ** argv) {
         }
     }
 
-    // clamp max_batch
-    if (g_max_batch < 1) {
-        g_max_batch = 1;
-    }
-    if (g_max_batch > kMaxLmBatch) {
-        g_max_batch = kMaxLmBatch;
+    // clamp max_batch, said: /props and every LM job then read the cap, not
+    // what was asked
+    if (g_max_batch < 1 || g_max_batch > kMaxLmBatch) {
+        const int asked = g_max_batch;
+        g_max_batch     = g_max_batch < 1 ? 1 : kMaxLmBatch;
+        fprintf(stderr, "[Server] WARNING: --max-batch %d is outside 1..%d, using %d\n", asked, kMaxLmBatch,
+                g_max_batch);
     }
     g_lm_params.max_batch = g_max_batch;
 
