@@ -144,8 +144,8 @@ int main() {
         }
     }
     // A seed the JSON writes as an integer is read exactly, past 2^53 too,
-    // where a double rounds it -- 2^53 + 1 read as 2^53, whose low 32 bits are
-    // seed 0, not 1 -- and one past an int64 is its most (cadenza-audio #1182).
+    // where a double rounds it -- 2^53 + 1 read as 2^53, another seed -- and
+    // one past an int64 is its most (cadenza-audio #1182).
     {
         AceRequest r;
         request_init(&r);

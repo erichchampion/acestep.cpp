@@ -38,9 +38,10 @@ static int json_int(yyjson_val * v) {
 }
 
 // An integer the JSON writes is read exactly, not through a double, which
-// rounds one past 2^53: a seed's low 32 bits choose its noise, so
-// 9007199254740993 ran as ...992, seed 0, not 1 (cadenza-audio #1182). A real
-// is read as json_whole reads it.
+// rounds one past 2^53: 9007199254740993 ran as ...992, another seed and so
+// other noise -- the DiT's Philox reads all 64 bits, the LM's mt19937 the low
+// 32, which the rounding also changed (cadenza-audio #1182). A real is read
+// as json_whole reads it.
 static int64_t json_int64(yyjson_val * v) {
     if (yyjson_is_sint(v)) {
         return yyjson_get_sint(v);
