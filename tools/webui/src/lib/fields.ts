@@ -236,7 +236,14 @@ export function regionOnSource(
 	const asked = askedEnd(start, end, duration);
 	const from = Math.max(0, start);
 	const to = Math.min(duration, asked);
-	return to > from ? [from, to] : null;
+	return rangeHolds(from, to) ? [from, to] : null;
+}
+
+// whether a range from `start` to `end` seconds holds any of the source: the
+// one test of a drawn range's emptiness, the waveform's draw, loop and press
+// and regionOnSource alike (cadenza-audio #1182)
+export function rangeHolds(start: number, end: number): boolean {
+	return end > start;
 }
 
 // the edge a waveform drag moves: 'lo' the start alone, 'hi' the end alone,
@@ -302,7 +309,7 @@ export function regionAfterDrag(
 		end: edge === 'lo' ? asked.end : end
 	};
 	const from = next.start ?? 0;
-	if (askedEnd(from, next.end ?? -1, duration) > from) {
+	if (rangeHolds(from, askedEnd(from, next.end ?? -1, duration))) {
 		return { region: next, state: { wrote: true, empty: false } };
 	}
 	return { region: asked, state: { wrote, empty: true } };

@@ -93,7 +93,23 @@ $effect.root(() => {
 	});
 });
 
-// persist on every change
+// persist on every change, written to storage at most once an animation
+// frame: a drag of the source's region changes the request on every pointer
+// move, some 120 writes a second (cadenza-audio #1182). A write still due as
+// the page is hidden or left is made then, so the last change is kept.
+let unsaved: string | null = null;
+let saveQueued = 0;
+function saveNow() {
+	cancelAnimationFrame(saveQueued);
+	saveQueued = 0;
+	if (unsaved == null) return;
+	localStorage.setItem(STORAGE_KEY, unsaved);
+	unsaved = null;
+}
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => {
+	if (document.hidden) saveNow();
+});
 $effect.root(() => {
 	$effect(() => {
 		const data: Saved = {
@@ -104,6 +120,7 @@ $effect.root(() => {
 			logsOpen: app.logsOpen,
 			request: app.request
 		};
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+		unsaved = JSON.stringify(data);
+		if (!saveQueued) saveQueued = requestAnimationFrame(saveNow);
 	});
 });

@@ -115,21 +115,41 @@ add_test(NAME test-timbre-crop COMMAND test-model-store --scenarios timbre)
 # The webui's batch rule, run by Node's own TypeScript support with no
 # packages (cadenza-audio #1164): the form's synth sections are every
 # request's, a field cleared after Compose included. Only a node that strips
-# the types itself, unflagged (22.18 to 22.x, or 23.6 and later), runs it; a
-# build without one does not.
+# the types itself, unflagged (22.18 to 22.x, or 23.6 and later), runs it.
+# Without one the test is still registered, and skips (77) saying why, so a
+# runner that must run every test fails rather than passing it unsaid
+# (cadenza-audio #1182).
 find_program(ACESTEP_NODE node)
+set(ACESTEP_NODE_USABLE OFF)
 if(ACESTEP_NODE)
     execute_process(COMMAND ${ACESTEP_NODE} --version OUTPUT_VARIABLE ACESTEP_NODE_VERSION
                     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     string(REGEX REPLACE "^v" "" ACESTEP_NODE_VERSION "${ACESTEP_NODE_VERSION}")
     if((ACESTEP_NODE_VERSION VERSION_GREATER_EQUAL 22.18 AND ACESTEP_NODE_VERSION VERSION_LESS 23)
        OR ACESTEP_NODE_VERSION VERSION_GREATER_EQUAL 23.6)
-        add_test(NAME test-webui-fields
-                 COMMAND ${ACESTEP_NODE} ${PROJECT_SOURCE_DIR}/tools/webui/test/fields.test.ts)
-    else()
-        message(STATUS "test-webui-fields: node ${ACESTEP_NODE_VERSION} does not strip TypeScript, not run")
+        set(ACESTEP_NODE_USABLE ON)
     endif()
 endif()
+if(ACESTEP_NODE_USABLE)
+    add_test(NAME test-webui-fields
+             COMMAND ${ACESTEP_NODE} ${PROJECT_SOURCE_DIR}/tools/webui/test/fields.test.ts)
+else()
+    if(ACESTEP_NODE)
+        set(ACESTEP_NODE_WHY "node ${ACESTEP_NODE_VERSION} does not strip TypeScript (22.18 to 22.x, or 23.6 and later)")
+    else()
+        set(ACESTEP_NODE_WHY "no node found")
+    endif()
+    message(STATUS "test-webui-fields: ${ACESTEP_NODE_WHY}; it skips")
+    add_test(NAME test-webui-fields
+             COMMAND sh -c "echo 'test-webui-fields: ${ACESTEP_NODE_WHY}' >&2; exit 77")
+    set_tests_properties(test-webui-fields PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+# fields.test.ts imports fields.ts as Node finds it, so fields.ts may import
+# types alone: a value import's './x.js' is a file only the bundler maps to
+# x.ts. Needs no node, so it runs on every host (cadenza-audio #1182).
+add_test(NAME lint-webui-fields-imports
+         COMMAND ${CMAKE_COMMAND} -DFIELDS=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/fields.ts
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-fields-imports.cmake)
 # ace-synth says it leaves a source the task ignores unread, before any
 # model loads (cadenza-audio #1157): a text2music given a --src-audio that
 # does not exist warns, a cover does not. Both then stop at the missing

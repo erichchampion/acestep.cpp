@@ -5,7 +5,10 @@
 // Node's own TypeScript support, no packages: `node tools/webui/test/fields.test.ts`
 // (ctest test-webui-fields). Outside src/, so svelte-check does not type it;
 // it imports fields.ts directly, which works while fields.ts imports only
-// types.
+// types: Node strips them, but a value import's './x.js' names a file only
+// the bundler maps to x.ts. lint-webui-fields-imports holds fields.ts to
+// that, and says so plainly, where this would fail to load as
+// ERR_MODULE_NOT_FOUND (cadenza-audio #1182).
 
 import {
 	asSent,
@@ -27,7 +30,7 @@ import {
 } from '../src/lib/fields.ts';
 import type { AceRequest, AceTaskInfo } from '../src/lib/types.ts';
 import type { DragEdge } from '../src/lib/fields.ts';
-import { DRAG_UNSTARTED } from '../src/lib/fields.ts';
+import { DRAG_UNSTARTED, rangeHolds } from '../src/lib/fields.ts';
 
 let failed = 0;
 function expect(what: string, ok: boolean, got?: unknown): void {
@@ -166,6 +169,11 @@ expect(
 expect('an outpaint to -1 shows nothing on the source', same(regionOnSource(-3, -1, 10), null));
 expect('an end at or before the start shows nothing', same(regionOnSource(5, 5, 10), null));
 expect('a region past the source shows nothing', same(regionOnSource(11, 12, 10), null));
+// One test of a drawn range's emptiness, the waveform's and regionOnSource's
+// (#1182): a range holds the source only when its end is past its start.
+expect('a range holds when its end is past its start', rangeHolds(2, 5));
+expect('a range of no length holds nothing', !rangeHolds(5, 5));
+expect('a reversed range holds nothing', !rangeHolds(5, 2));
 
 // A drag's edit of the region (#1189, #1182): only the edge moved is applied
 // to the region the request asks, and that region's emptiness is the

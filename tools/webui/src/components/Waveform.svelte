@@ -6,6 +6,7 @@
 	import { putSong } from '../lib/db.js';
 	import type { Song } from '../lib/types.js';
 	import type { DragEdge, DragPhase } from '../lib/fields.js';
+	import { rangeHolds } from '../lib/fields.js';
 	import {
 		getContext,
 		registerPlaying,
@@ -229,7 +230,7 @@
 		const progress = dur > 0 ? currentTime() / dur : 0;
 		const mid = ch / 2;
 		const barW = cw / peaks.length;
-		const hasRange = rangeEnd > rangeStart && dur > 0;
+		const hasRange = rangeHolds(rangeStart, rangeEnd) && dur > 0;
 		const rA = hasRange ? Math.max(0, rangeStart / dur) : 0;
 		const rB = hasRange ? Math.min(1, rangeEnd / dur) : 0;
 
@@ -273,7 +274,7 @@
 			draw();
 			return;
 		}
-		if (rangeEnd > rangeStart && t >= rangeEnd) {
+		if (rangeHolds(rangeStart, rangeEnd) && t >= rangeEnd) {
 			startPlayback(Math.max(0, rangeStart));
 		}
 		time = currentTime();
@@ -325,7 +326,7 @@
 			const pos = xToNorm(e.clientX);
 			const cur = pos * dur;
 			// snap closest edge to mouse, or start new range
-			if (rangeEnd > rangeStart && dur > 0) {
+			if (rangeHolds(rangeStart, rangeEnd) && dur > 0) {
 				const dLo = Math.abs(pos - rangeStart / dur);
 				const dHi = Math.abs(pos - rangeEnd / dur);
 				if (dLo <= dHi) {
