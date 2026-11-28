@@ -208,6 +208,10 @@ static AceUnderstandParams g_und_params;
 
 // limits
 static constexpr int kMaxPort      = 65535;  // the largest TCP port
+// --max-batch's cap, the synth's takes cap: an LM batch's variations go to
+// /synth as one batch, at least a take each, so a bigger one could not run
+// there (cadenza-audio #1182).
+static constexpr int kMaxLmBatch   = kAceSynthMaxTakes;
 static int  g_max_batch   = 1;
 static bool g_keep_loaded = false;
 
@@ -1894,7 +1898,7 @@ static int server_main(int argc, char ** argv) {
             }
         } else if (!strcmp(argv[i], "--max-batch") && i + 1 < argc) {
             if (!ace_tool_int_flag("Server", "--max-batch", argv[++i], INT_MIN, INT_MAX,
-                                   g_max_batch)) {  // clamped to 1..9 below
+                                   g_max_batch)) {  // clamped to 1..kMaxLmBatch below
                 return 1;
             }
 
@@ -1981,8 +1985,8 @@ static int server_main(int argc, char ** argv) {
     if (g_max_batch < 1) {
         g_max_batch = 1;
     }
-    if (g_max_batch > 9) {
-        g_max_batch = 9;
+    if (g_max_batch > kMaxLmBatch) {
+        g_max_batch = kMaxLmBatch;
     }
     g_lm_params.max_batch = g_max_batch;
 

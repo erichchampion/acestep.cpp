@@ -162,7 +162,8 @@ bool request_write(const AceRequest * r, const char * path, const RequestJsonExt
 std::string request_to_json(const AceRequest * r, bool sparse = true, const RequestJsonExtra & extra = {});
 
 // Parse JSON: single object {} or array [{}, ...] into a vector.
-// Returns false on malformed JSON or empty result.
+// Returns false on malformed JSON or an array holding a non-object; a valid
+// empty array returns true with nothing appended, for the caller to refuse.
 bool request_parse_json_array(const char * json, std::vector<AceRequest> * out);
 
 // Dump human-readable summary to stream (debug)

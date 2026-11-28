@@ -143,5 +143,30 @@ int main() {
             CHECK(r.stork_substeps == c.substeps);
         }
     }
+    // A seed the JSON writes as an integer is read exactly, past 2^53 too,
+    // where a double rounds it -- 2^53 + 1 read as 2^53, whose low 32 bits are
+    // seed 0, not 1 -- and one past an int64 is its most (cadenza-audio #1182).
+    {
+        AceRequest r;
+        request_init(&r);
+        CHECK(request_parse_json(&r, R"({"seed":9007199254740993,"lm_seed":9007199254740995})"));
+        CHECK(r.seed == 9007199254740993LL);
+        CHECK(r.lm_seed == 9007199254740995LL);
+        request_init(&r);
+        CHECK(request_parse_json(&r, R"({"seed":18446744073709551615,"lm_seed":-9223372036854775807})"));
+        CHECK(r.seed == std::numeric_limits<long long>::max());
+        CHECK(r.lm_seed == -9223372036854775807LL);
+    }
+    // An empty array is a batch of nothing, parsed for its caller to refuse,
+    // not malformed JSON; an array holding a non-object still is.
+    {
+        std::vector<AceRequest> reqs;
+        CHECK(request_parse_json_array("[]", &reqs));
+        CHECK(reqs.empty());
+        CHECK(!request_parse_json_array("[1]", &reqs));
+        CHECK(!request_parse_json_array("[", &reqs));
+        CHECK(request_parse_json_array("{}", &reqs));
+        CHECK(reqs.size() == 1);
+    }
     return test_summary("test-synth-batch");
 }

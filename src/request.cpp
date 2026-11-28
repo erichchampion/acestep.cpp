@@ -19,8 +19,7 @@
 // the type's range first, since a cast of a double past it is undefined. On
 // x86 a synth_batch_size of 1e10 read as INT_MIN -- one take -- and slipped
 // past ace-server's takes cap; arm64 happens to saturate (cadenza-audio
-// #1182). The range's ends stand for any past them. A seed past 2^53 is
-// read rounded, as a double holds it.
+// #1182). The range's ends stand for any past them.
 template <class T> static T json_whole(yyjson_val * v) {
     const double d  = yyjson_get_num(v);
     const double lo = (double) std::numeric_limits<T>::min();
@@ -38,7 +37,18 @@ static int json_int(yyjson_val * v) {
     return json_whole<int>(v);
 }
 
+// An integer the JSON writes is read exactly, not through a double, which
+// rounds one past 2^53: a seed's low 32 bits choose its noise, so
+// 9007199254740993 ran as ...992, seed 0, not 1 (cadenza-audio #1182). A real
+// is read as json_whole reads it.
 static int64_t json_int64(yyjson_val * v) {
+    if (yyjson_is_sint(v)) {
+        return yyjson_get_sint(v);
+    }
+    if (yyjson_is_uint(v)) {
+        const uint64_t u = yyjson_get_uint(v);
+        return u > (uint64_t) std::numeric_limits<int64_t>::max() ? std::numeric_limits<int64_t>::max() : (int64_t) u;
+    }
     return json_whole<int64_t>(v);
 }
 
@@ -381,7 +391,9 @@ bool request_parse_json_array(const char * json, std::vector<AceRequest> * out) 
     }
 
     yyjson_doc_free(doc);
-    return !out->empty();
+    // A valid empty array is parsed, as nothing: its caller says it is empty,
+    // not that it is malformed (cadenza-audio #1182).
+    return true;
 }
 
 // File I/O

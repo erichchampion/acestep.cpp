@@ -217,6 +217,22 @@ grep -qF 'unknown task_type' "$work/body" || fail "an unknown task: not the batc
 answers "after an unknown task"
 echo "ok: a multipart of an unknown task with a junk audio part -- $(cat "$work/body")"
 
+# An empty batch, [], is valid JSON asking for nothing: a 400 saying it is
+# empty, not that its JSON is invalid, in a body or a request part
+# (cadenza-audio #1182).
+code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' \
+    -H 'Content-Type: application/json' -d '[]' "$URL/synth")" || fail "an empty batch: no answer"
+[ "$code" = 400 ] || fail "an empty batch: HTTP $code, want 400: $(cat "$work/body")"
+grep -qF 'Empty request' "$work/body" || fail "an empty batch: not said empty: $(cat "$work/body")"
+answers "after an empty batch"
+echo "ok: an empty batch -- $(cat "$work/body")"
+code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' \
+    --form-string 'request=[]' "$URL/synth")" || fail "a multipart empty batch: no answer"
+[ "$code" = 400 ] || fail "a multipart empty batch: HTTP $code, want 400: $(cat "$work/body")"
+grep -qF 'Empty request' "$work/body" || fail "a multipart empty batch: not said empty: $(cat "$work/body")"
+answers "after a multipart empty batch"
+echo "ok: a multipart empty batch -- $(cat "$work/body")"
+
 code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' \
     --form-string "request={\"task_type\":\"text2music\",\"caption\":\"warm analog synth\",\"duration\":4,\"synth_model\":\"$NO_DIT\"}" \
     -F "audio=@$work/junk.wav;type=audio/wav" "$URL/synth")" || fail "a text2music with a source: no answer"
