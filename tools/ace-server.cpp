@@ -594,6 +594,27 @@ static void json_error(httplib::Response & res, int status, const char * msg) {
     res.set_content(json_write_doc(doc), "application/json");
 }
 
+// A multipart option's text, sent as a text field, a file part or both: one
+// rule for every option, where a field won for one and a file part for
+// another (cadenza-audio #1318). Both sent, they must say the same: else a
+// 400, false returned. `sent` says whether either was.
+static bool form_text(const httplib::Request & req,
+                      httplib::Response &      res,
+                      const char *             name,
+                      std::string &            text,
+                      bool &                   sent) {
+    const bool field = req.form.has_field(name);
+    const bool file  = req.form.has_file(name);
+    sent             = field || file;
+    text             = file ? req.form.get_file(name).content : field ? req.form.get_field(name) : "";
+    if (field && file && req.form.get_field(name) != text) {
+        const std::string msg = std::string(name) + " is sent twice, differently: as a field and as a file part";
+        json_error(res, 400, msg.c_str());
+        return false;
+    }
+    return true;
+}
+
 // Read a latent part coming from the wire into `out`: its frame count, or -1
 // when it is refused -- a size that is no whole number of frames, none, or
 // more than `bound` holds, by the rule neural-codec's files share
@@ -1061,11 +1082,11 @@ static void handle_synth(const httplib::Request & req, httplib::Response & res) 
         // carry its source or reference (cadenza-audio #1328) -- and the
         // optional audio files or latents the batch shares
         std::string json_body;
-        if (req.form.has_file("request")) {
-            json_body = req.form.get_file("request").content;
-        } else if (req.form.has_field("request")) {
-            json_body = req.form.get_field("request");
-        } else {
+        bool        request_sent = false;
+        if (!form_text(req, res, "request", json_body, request_sent)) {
+            return;
+        }
+        if (!request_sent) {
             json_error(res, 400, "Multipart: missing 'request' part");
             return;
         }
@@ -1360,10 +1381,11 @@ static void handle_understand(const httplib::Request & req, httplib::Response & 
     AceRequest ace_req;
     ace_understand_request_init(&ace_req);
 
-    const std::string request_json = req.form.has_file("request")  ? req.form.get_file("request").content :
-                                     req.form.has_field("request") ? req.form.get_field("request") :
-                                                                     "";
-    const bool        request_sent = req.form.has_file("request") || req.form.has_field("request");
+    std::string request_json;
+    bool        request_sent = false;
+    if (!form_text(req, res, "request", request_json, request_sent)) {
+        return;
+    }
     if (request_sent && !ace_understand_request_parse(&ace_req, request_json.c_str())) {
         json_error(res, 400, "Multipart: invalid JSON in 'request' part");
         return;
@@ -1374,9 +1396,11 @@ static void handle_understand(const httplib::Request & req, httplib::Response & 
     // its own, or by the request JSON's "window_only", where the other
     // per-call options go (#1179). Both may say it; both said, they must
     // agree. An empty field is none.
-    const std::string field_word = req.form.has_field("window_only") ? req.form.get_field("window_only") :
-                                   req.form.has_file("window_only")  ? req.form.get_file("window_only").content :
-                                                                       "";
+    std::string field_word;
+    bool        field_sent = false;
+    if (!form_text(req, res, "window_only", field_word, field_sent)) {
+        return;
+    }
     const int         field      = ace_understand_window_word(field_word);
     const int         in_json    = request_sent ? ace_understand_request_window(request_json.c_str()) : kWindowNone;
     if (field == kWindowBad) {

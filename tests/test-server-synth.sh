@@ -284,6 +284,25 @@ code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code
 grep -qF "window_only is asked twice, differently" "$work/body" ||
     fail "/understand asked twice: not its reason: $(cat "$work/body")"
 echo "ok: /understand with window_only asked twice, differently -- $(cat "$work/body")"
+# An option sent as a field and as a file part that disagree is a 400, by one
+# rule for every option: window_only and request alike, on /understand and
+# /synth (cadenza-audio #1318).
+printf '0' >"$work/window-off.txt"
+printf '{"caption":"cold","duration":4}' >"$work/request-cold.json"
+for twice in "/understand window_only" "/understand request" "/synth request"; do
+    case "$twice" in
+        "/understand window_only") args=(--form-string 'window_only=1' -F "window_only=@$work/window-off.txt") ;;
+        "/understand request") args=(--form-string 'request={"caption":"warm"}' -F "request=@$work/request-cold.json") ;;
+        "/synth request") args=(--form-string 'request={"caption":"warm","duration":4}' -F "request=@$work/request-cold.json") ;;
+    esac
+    code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' "${args[@]}" \
+        -F "audio=@$work/junk.wav;type=audio/wav" "$URL${twice%% *}")" || fail "$twice sent twice: no answer"
+    [ "$code" = 400 ] || fail "$twice sent twice: HTTP $code, want 400: $(cat "$work/body")"
+    grep -qF "${twice#* } is sent twice, differently: as a field and as a file part" "$work/body" ||
+        fail "$twice sent twice: not its reason: $(cat "$work/body")"
+    echo "ok: $twice as a field and a file part that disagree -- $(cat "$work/body")"
+done
+answers "after an option sent twice"
 answers "after /understand's refusals"
 # And it asks the window: alone, and with a field that agrees -- each a job,
 # its log line saying so. Each asks an LM the server lacks, so its worker
