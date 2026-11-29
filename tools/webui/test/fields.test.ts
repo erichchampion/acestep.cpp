@@ -603,12 +603,13 @@ const sameFields = (a: object, b: object) =>
 	} as AceRequest;
 	const kept = contentOf(echo);
 	expect(
-		'a pending request keeps its content and metadata',
+		'a pending request keeps its content, metadata and LM settings',
 		sameFields(kept, {
 			caption: 'neon',
 			lyrics: '[verse]',
 			bpm: 120,
 			lm_seed: 7,
+			lm_temperature: 0.9,
 			audio_codes: '1,2'
 		}),
 		kept
@@ -633,23 +634,20 @@ const sameFields = (a: object, b: object) =>
 	);
 }
 
-// A take's song keeps the form's LM settings, which a pending request no
-// longer carries, so loading it sets them again (#1182).
+// A pending request keeps the LM settings it was composed with, and so
+// does each take's song; the form's own are not written over them (#1182).
 {
-	const b = built(
-		batchOf(
-			[contentOf({ caption: 'a', lm_temperature: 0.2 } as AceRequest)],
-			{ caption: 'a', lm_temperature: 0.6 },
-			[],
-			seed
-		)
-	);
+	const composed = contentOf({ caption: 'a', lm_temperature: 0.2, solver: 'x' } as AceRequest);
+	expect('a pending request keeps its LM settings', composed.lm_temperature === 0.2, composed);
+	expect('...and not its other settings', composed.solver === undefined, composed);
+	const b = built(batchOf([composed], { caption: 'a', lm_temperature: 0.6 }, [], seed));
 	expect(
-		"a song keeps the form's LM settings",
-		b.expanded[0].lm_temperature === 0.6,
+		"a take's song keeps its composition's LM settings",
+		b.expanded[0].lm_temperature === 0.2,
 		b.expanded[0]
 	);
-	expect('the /synth request is as before', b.toSend[0].lm_temperature === undefined, b.toSend[0]);
+	const loaded = withCurrentSettings(composed, { caption: 'f', lm_temperature: 0.6 } as AceRequest);
+	expect('loaded into the form, the form keeps its own', loaded.lm_temperature === 0.6, loaded);
 }
 expect(
 	'a null caption is kept as none',

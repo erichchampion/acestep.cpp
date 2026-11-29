@@ -127,16 +127,19 @@ export function clearSection(r: AceRequest, section: FieldSection): void {
 }
 
 // the sections a pending request is: its content and metadata, what the LM
-// or an understand gives per variation. Its settings are the form's.
+// or an understand gives per variation, and the LM settings it was composed
+// with, its provenance. Its other settings are the form's.
 export const CONTENT_SECTIONS: readonly FieldSection[] = ['content', 'metadata'];
+const PENDING_SECTIONS: readonly FieldSection[] = [...CONTENT_SECTIONS, 'lm'];
 
-// a request as a pending one is kept: its content and metadata alone, no
-// setting the LM echoed into it -- stripped as it is stored, so no reader
-// has to scrub it (cadenza-audio #1182)
+// a request as a pending one is kept: its content, metadata and LM settings
+// alone, no flow, advanced, toolbar or routing setting the LM echoed into it
+// -- stripped as it is stored, so no reader has to scrub it (cadenza-audio
+// #1182). A take's song keeps those LM settings, the ones it was made with.
 export function contentOf(r: AceRequest): AceRequest {
 	const out: AceRequest = { caption: String(r.caption ?? '') };
 	for (const f of FIELDS) {
-		if (f.key === 'caption' || !CONTENT_SECTIONS.includes(f.section)) continue;
+		if (f.key === 'caption' || !PENDING_SECTIONS.includes(f.section)) continue;
 		const v = get(r, f.key);
 		if (v !== undefined) set(out, f.key, v);
 	}
@@ -517,12 +520,10 @@ export function buildSynthBatch(
 		const base = hasSeed ? (userSeed as number) : Math.min(seed(), lastSeed);
 		toSend.push({ ...r, seed: base, synth_batch_size: synthBatch });
 		// each take's song keeps the batch size it was made at, so loading
-		// it sets the toolbar's again, and the form's LM settings, which the
-		// /synth request needs none of but a pending request no longer
-		// carries (#1182)
-		const song = withSections(r, form, ['lm']);
+		// it sets the toolbar's again, and the LM settings its composition
+		// was made with, which the pending request keeps (#1182)
 		for (let take = 0; take < synthBatch; take++) {
-			expanded.push({ ...song, seed: base + take, synth_batch_size: synthBatch });
+			expanded.push({ ...r, seed: base + take, synth_batch_size: synthBatch });
 		}
 	}
 	return { toSend, expanded };

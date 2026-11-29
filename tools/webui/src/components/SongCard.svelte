@@ -203,11 +203,15 @@
 			clearJob('lm');
 			if (song.id != null) {
 				const useNewRequest = requests.length > 0 && !song.request.caption;
-				// the understood content, with the card's own settings: not the
-				// settings the server echoed (#1182)
-				const newRequest = useNewRequest
-					? withCurrentSettings(requests[0], song.request)
-					: song.request;
+				// the understood content, with the card's own settings, not the
+				// ones the server echoed -- unless the card holds none, an
+				// import's caption alone, which then takes the echo's (#1182)
+				const cardHasSettings = Object.keys(song.request).some((k) => k !== 'caption');
+				const newRequest = !useNewRequest
+					? song.request
+					: cardHasSettings
+						? withCurrentSettings(requests[0], song.request)
+						: requests[0];
 				const dirty = (latents && latents !== song.latents) || newRequest !== song.request;
 				if (dirty) {
 					if (latents) song.latents = latents;
