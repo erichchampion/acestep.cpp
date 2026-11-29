@@ -206,12 +206,12 @@ for (const [rs, re, want] of [
 		legoAsksRegion(rs, re, rule) === want
 	);
 }
-// What the card draws (#1334): a repaint its region always, the whole song
-// at the defaults; a lego only when its bounds ask one; a task that never
-// splices none; and before /props says, as before.
+// What the card draws (#1334): a repaint its region, none at the defaults;
+// a lego only when its bounds ask one; a task that never splices none; and
+// before /props says, as before.
 const splicing = (splice?: AceTaskInfo['splice']) => ({ ...tasks[0], splice }) as AceTaskInfo;
 expect(
-	'a repaint at the defaults draws the song',
+	'a repaint at the defaults draws none',
 	same(regionDrawn(splicing('always'), rule, null, null, 10), null)
 );
 expect('a repaint draws its region', same(regionDrawn(splicing('always'), rule, 2, 5, 10), [2, 5]));
@@ -233,11 +233,19 @@ expect(
 );
 expect(
 	'an older /props: a region given draws',
-	same(regionDrawn(splicing(), undefined, 2, 5, 10), [2, 5])
+	same(regionDrawn({ ...tasks[0], splices: true }, undefined, 2, 5, 10), [2, 5])
 );
 expect(
 	'an older /props: the defaults draw none',
 	same(regionDrawn(undefined, undefined, 0, -1, 10), null)
+);
+expect(
+	"an older server's row that never splices draws none",
+	same(regionDrawn({ ...tasks[0], splices: false }, undefined, 2, 5, 10), null)
+);
+expect(
+	'a start a float holds as 0 is the default',
+	same(regionDrawn(splicing('always'), rule, 1e-50, null, 10), null)
 );
 expect(
 	'an older /props: none given draws none',

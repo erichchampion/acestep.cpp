@@ -102,6 +102,15 @@
 	// waveform -- a region it cannot draw would reset the range mid-drag
 	let drag: DragState = DRAG_UNSTARTED;
 	let dragHeld = $state(false);
+	// a drag held as the waveform stops taking one ends with no end step
+	// (Waveform reports none while not selectable): let it go here, so the
+	// card draws from the request again (#1334)
+	$effect(() => {
+		if (!regionAsked && dragHeld) {
+			dragHeld = false;
+			drag = DRAG_UNSTARTED;
+		}
+	});
 	function onRange(edge: DragEdge, start: number, end: number, phase: DragPhase) {
 		if (!isSrc) return;
 		const next = regionAfterDrag(

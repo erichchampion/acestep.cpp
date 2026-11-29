@@ -296,8 +296,12 @@ export function regionDrawn(
 ): [number, number] | null {
 	const rs = start ?? 0;
 	const re = end ?? -1;
-	const defaults = rs === 0 && re < 0;
-	if (row?.splice === 'never' || defaults) return null;
+	// the defaults as the engine holds the bounds, in a float
+	const defaults = Math.fround(rs) === 0 && re < 0;
+	// an older server's row says no `splice`, but `splices`: one that never
+	// does draws none
+	const never = row?.splice === 'never' || (row?.splice == null && row?.splices === false);
+	if (never || defaults) return null;
 	if (row?.splice === 'asked_region' && rule && !legoAsksRegion(rs, re, rule)) return null;
 	return start != null || end != null ? regionOnSource(rs, re, duration) : null;
 }
