@@ -60,6 +60,9 @@
 	// the one pointer a drag follows: a second touch neither starts another
 	// nor ends this one (#1182)
 	let dragPointer = -1;
+	// whether the press in hand edits the region, as `selectable` was at
+	// its start (#1334)
+	let dragSelects = false;
 	let anchor = -1;
 
 	onMount(() => {
@@ -321,8 +324,12 @@
 		}
 		dragging = true;
 		dragPointer = e.pointerId;
+		// what this press is, kept until it ends: a selectable that changes
+		// mid-press (a /props poll) turns no scrub into a region edit, nor a
+		// region edit into one with no end (#1334)
+		dragSelects = selectable;
 		canvas.setPointerCapture(e.pointerId);
-		if (selectable) {
+		if (dragSelects) {
 			const pos = xToNorm(e.clientX);
 			const cur = pos * dur;
 			// snap closest edge to mouse, or start new range
@@ -351,7 +358,7 @@
 
 	function onPointerMove(e: PointerEvent) {
 		if (!dragging || e.pointerId !== dragPointer) return;
-		if (selectable) {
+		if (dragSelects) {
 			const cur = xToNorm(e.clientX) * dur;
 			if (dragEdge === 'lo') {
 				rangeStart = cur;
@@ -384,7 +391,7 @@
 		if (!dragging || e.pointerId !== dragPointer) return;
 		dragging = false;
 		dragPointer = -1;
-		if (selectable) onrange?.(dragEdge, rangeStart, rangeEnd, 'end');
+		if (dragSelects) onrange?.(dragEdge, rangeStart, rangeEnd, 'end');
 	}
 </script>
 

@@ -244,6 +244,10 @@ expect(
 	same(regionDrawn({ ...tasks[0], splices: false }, undefined, 2, 5, 10), null)
 );
 expect(
+	'an end a float holds as -0 is its own, and empty',
+	same(regionDrawn(splicing('always'), rule, 2, -1e-50, 10), null)
+);
+expect(
 	'a start a float holds as 0 is the default',
 	same(regionDrawn(splicing('always'), rule, 1e-50, null, 10), null)
 );
@@ -253,7 +257,7 @@ expect(
 );
 expect(
 	'a lego without the frame rule: as before',
-	same(regionDrawn(splicing('asked_region'), undefined, 0.02, -1, 10), [0.02, 10])
+	same(regionDrawn(splicing('asked_region'), undefined, 0.02, -1, 10), [Math.fround(0.02), 10])
 );
 
 // A drag's edit of the region (#1189, #1182): only the edge moved is applied

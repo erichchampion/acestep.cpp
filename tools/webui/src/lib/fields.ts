@@ -294,10 +294,11 @@ export function regionDrawn(
 	end: number | null,
 	duration: number
 ): [number, number] | null {
-	const rs = start ?? 0;
-	const re = end ?? -1;
-	// the defaults as the engine holds the bounds, in a float
-	const defaults = Math.fround(rs) === 0 && re < 0;
+	// the bounds as the engine holds them, in a float: a tiny negative end
+	// is its -0, an end of its own, and a tiny start its 0
+	const rs = Math.fround(start ?? 0);
+	const re = Math.fround(end ?? -1);
+	const defaults = rs === 0 && re < 0;
 	// an older server's row says no `splice`, but `splices`: one that never
 	// does draws none
 	const never = row?.splice === 'never' || (row?.splice == null && row?.splices === false);

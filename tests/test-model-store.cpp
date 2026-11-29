@@ -1123,6 +1123,14 @@ static int scenario_splice_rule() {
         for (int i = 0; i < ace_synth_task_count(); i++) {
             const char * task = ace_synth_task_name(i);
             const char * word = ace_synth_task_splice(task);
+            // one of the three words the webui reads: a fourth fails here,
+            // so the client and this test change with it
+            if (!word || (strcmp(word, "never") && strcmp(word, "always") && strcmp(word, "asked_region"))) {
+                fprintf(stderr, "[Test] FAIL: '%s' says it splices '%s', a word the webui doesn't read\n", task,
+                        word ? word : "(none)");
+                rc = 1;
+                continue;
+            }
             for (const auto & [rs, re] : {
                      std::pair{ 10.0f, 20.0f },
                      std::pair{ 0.0f,  -1.0f },

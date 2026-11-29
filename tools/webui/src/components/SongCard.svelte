@@ -22,7 +22,7 @@
 		jobResultLatents
 	} from '../lib/api.js';
 	import { saveJob, clearJob, putSong } from '../lib/db.js';
-	import type { Song } from '../lib/types.js';
+	import type { AceTaskInfo, Song } from '../lib/types.js';
 	import { displaySongName } from '../lib/songName.js';
 	import {
 		DRAG_UNSTARTED,
@@ -31,6 +31,7 @@
 		regionDrawn,
 		frameRuleOf,
 		taskRow,
+		type FrameRule,
 		type DragEdge,
 		type DragPhase,
 		type DragState
@@ -49,13 +50,24 @@
 
 	let isRef = $derived(app.refSongId === song.id);
 	let isSrc = $derived(app.srcSongId === song.id);
-	// the request's task's row, its blank task read as the form reads it:
-	// /props' default request's, then the engine's text2music (#1334)
+	// what the last /props that loaded said -- its task rows, its default
+	// task and its frame rule -- kept through a failed poll, which sets
+	// app.props to null, so the card's rules don't fall back to an older
+	// server's for as long as the server doesn't answer (as RequestForm's
+	// knownTasks; #1334)
+	let knownTasks = $state<AceTaskInfo[] | undefined>(undefined);
+	let knownDefaultTask = $state('');
+	let knownRule = $state<FrameRule | undefined>(undefined);
+	$effect(() => {
+		if (!app.props) return;
+		knownTasks = app.props.tasks;
+		knownDefaultTask = app.props.default?.task_type || '';
+		knownRule = frameRuleOf(app.props);
+	});
+	// the request's task's row: a blank task is /props' default request's,
+	// then the engine's text2music, as the engine parses a blank one (#1334)
 	let taskRowNow = $derived(
-		taskRow(
-			app.props?.tasks,
-			app.request.task_type || app.props?.default?.task_type || 'text2music'
-		)
+		taskRow(knownTasks, app.request.task_type || knownDefaultTask || 'text2music')
 	);
 	// a region is drawn and dragged only for a task that reads one, once
 	// /props says which: a drag on another's would write bounds its run
@@ -142,7 +154,7 @@
 			// a repaint its region, a lego only when its bounds ask one, any
 			// other task none (#1334)
 			const length = dur > 0 ? dur : song.duration;
-			const shown = regionDrawn(taskRowNow, frameRuleOf(app.props), rs, re, length);
+			const shown = regionDrawn(taskRowNow, knownRule, rs, re, length);
 			[rangeStart, rangeEnd] = shown ?? [0, 0];
 		} else {
 			// a card no longer the source draws no region and loops in none,
