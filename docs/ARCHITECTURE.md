@@ -986,6 +986,12 @@ POST /vae                       Submit VAE encode or decode, returns job ID
         'src_latents' -> decode path (audio out)
   response: {"id":"4"}
 
+A multipart option -- the request part, window_only -- may come as a text
+field or a file part, or several copies of either: an empty copy is none,
+and every other must say the same (its text, white space at its ends aside;
+for window_only, the same word), else a 400 "<name> is sent twice,
+differently" (cadenza-audio #1318).
+
 GET  /job?id=N                  Poll job status
   response: {"status":"running|done|failed|cancelled"}
 

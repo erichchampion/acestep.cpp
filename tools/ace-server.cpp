@@ -594,23 +594,44 @@ static void json_error(httplib::Response & res, int status, const char * msg) {
     res.set_content(json_write_doc(doc), "application/json");
 }
 
-// A multipart option's text, sent as a text field, a file part or both: one
-// rule for every option, where a field won for one and a file part for
-// another (cadenza-audio #1318). Both sent, they must say the same: else a
-// 400, false returned. `sent` says whether either was.
-static bool form_text(const httplib::Request & req,
-                      httplib::Response &      res,
-                      const char *             name,
-                      std::string &            text,
-                      bool &                   sent) {
-    const bool field = req.form.has_field(name);
-    const bool file  = req.form.has_file(name);
-    sent             = field || file;
-    text             = file ? req.form.get_file(name).content : field ? req.form.get_field(name) : "";
-    if (field && file && req.form.get_field(name) != text) {
-        const std::string msg = std::string(name) + " is sent twice, differently: as a field and as a file part";
-        json_error(res, 400, msg.c_str());
-        return false;
+// A multipart option's text, sent as a text field, a file part, or several
+// copies of either: one rule for every option, where a field won for one, a
+// file part for another, and the first copy for any (cadenza-audio #1318).
+// An empty copy, or one of white space alone, is none. Every other copy must
+// say the same -- the same text, white space at its ends aside, or, given
+// `same`, what it reads as equal -- else a 400, false returned. `sent` says
+// whether any copy said anything; `text` is the first that did.
+static bool form_text(const httplib::Request &                                              req,
+                      httplib::Response &                                                   res,
+                      const char *                                                          name,
+                      std::string &                                                         text,
+                      bool &                                                                sent,
+                      const std::function<bool(const std::string &, const std::string &)> & same = {}) {
+    auto trimmed = [](const std::string & s) {
+        const size_t a = s.find_first_not_of(" \t\r\n");
+        return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+    };
+    std::vector<std::string> copies;
+    for (size_t i = 0; i < req.form.get_field_count(name); i++) {
+        copies.push_back(req.form.get_field(name, i));
+    }
+    for (size_t i = 0; i < req.form.get_file_count(name); i++) {
+        copies.push_back(req.form.get_file(name, i).content);
+    }
+    sent = false;
+    text.clear();
+    for (const std::string & copy : copies) {
+        if (trimmed(copy).empty()) {
+            continue;
+        }
+        if (!sent) {
+            sent = true;
+            text = copy;
+        } else if (!(same ? same(text, copy) : trimmed(text) == trimmed(copy))) {
+            const std::string msg = std::string(name) + " is sent twice, differently";
+            json_error(res, 400, msg.c_str());
+            return false;
+        }
     }
     return true;
 }
@@ -1398,7 +1419,11 @@ static void handle_understand(const httplib::Request & req, httplib::Response & 
     // agree. An empty field is none.
     std::string field_word;
     bool        field_sent = false;
-    if (!form_text(req, res, "window_only", field_word, field_sent)) {
+    // two copies of the window's word agree when they ask the same: "1" and
+    // "true" alike
+    if (!form_text(req, res, "window_only", field_word, field_sent, [](const std::string & a, const std::string & b) {
+            return ace_understand_window_word(a) == ace_understand_window_word(b);
+        })) {
         return;
     }
     const int         field      = ace_understand_window_word(field_word);
@@ -1662,18 +1687,15 @@ static void handle_vae(const httplib::Request & req, httplib::Response & res) {
     AceRequest ace_req;
     request_init(&ace_req);
 
-    if (req.form.has_file("request")) {
-        const std::string & json = req.form.get_file("request").content;
-        if (!request_parse_json(&ace_req, json.c_str())) {
-            json_error(res, 400, "Multipart: invalid JSON in 'request' part");
-            return;
-        }
-    } else if (req.form.has_field("request")) {
-        const std::string & json = req.form.get_field("request");
-        if (!request_parse_json(&ace_req, json.c_str())) {
-            json_error(res, 400, "Multipart: invalid JSON in 'request' part");
-            return;
-        }
+    // read as /synth's and /understand's are (cadenza-audio #1318)
+    std::string request_json;
+    bool        request_sent = false;
+    if (!form_text(req, res, "request", request_json, request_sent)) {
+        return;
+    }
+    if (request_sent && !request_parse_json(&ace_req, request_json.c_str())) {
+        json_error(res, 400, "Multipart: invalid JSON in 'request' part");
+        return;
     }
 
     bool has_audio   = req.form.has_file("audio");

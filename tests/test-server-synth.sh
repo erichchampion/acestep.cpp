@@ -289,18 +289,38 @@ echo "ok: /understand with window_only asked twice, differently -- $(cat "$work/
 # /synth (cadenza-audio #1318).
 printf '0' >"$work/window-off.txt"
 printf '{"caption":"cold","duration":4}' >"$work/request-cold.json"
-for twice in "/understand window_only" "/understand request" "/synth request"; do
+for twice in "/understand window_only" "/understand request" "/synth request" "/vae request" \
+    "/understand window_only fields"; do
     case "$twice" in
         "/understand window_only") args=(--form-string 'window_only=1' -F "window_only=@$work/window-off.txt") ;;
         "/understand request") args=(--form-string 'request={"caption":"warm"}' -F "request=@$work/request-cold.json") ;;
         "/synth request") args=(--form-string 'request={"caption":"warm","duration":4}' -F "request=@$work/request-cold.json") ;;
+        "/vae request") args=(--form-string 'request={"caption":"warm"}' -F "request=@$work/request-cold.json") ;;
+        "/understand window_only fields") args=(--form-string 'window_only=1' --form-string 'window_only=0') ;;
     esac
     code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' "${args[@]}" \
         -F "audio=@$work/junk.wav;type=audio/wav" "$URL${twice%% *}")" || fail "$twice sent twice: no answer"
     [ "$code" = 400 ] || fail "$twice sent twice: HTTP $code, want 400: $(cat "$work/body")"
-    grep -qF "${twice#* } is sent twice, differently: as a field and as a file part" "$work/body" ||
+    name="${twice#* }"
+    name="${name%% *}"
+    grep -qF "$name is sent twice, differently" "$work/body" ||
         fail "$twice sent twice: not its reason: $(cat "$work/body")"
-    echo "ok: $twice as a field and a file part that disagree -- $(cat "$work/body")"
+    echo "ok: $twice sent twice, disagreeing -- $(cat "$work/body")"
+done
+# Copies that agree are one: a word and its file part with a newline, "1"
+# and "true", and an empty copy beside a word -- each a job as the word asks.
+printf '1\n' >"$work/window-on.txt"
+for agree in file-newline true-and-1 empty-field; do
+    case "$agree" in
+        file-newline) args=(--form-string 'window_only=1' -F "window_only=@$work/window-on.txt") ;;
+        true-and-1) args=(--form-string 'window_only=true' --form-string 'window_only=1') ;;
+        empty-field) args=(--form-string 'window_only=' --form-string 'window_only=yes') ;;
+    esac
+    code="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" -o "$work/body" -w '%{http_code}' "${args[@]}" \
+        --form-string "request={\"lm_model\":\"$NO_LM\"}" -F "audio=@$REF;type=audio/wav" "$URL/understand")" ||
+        fail "/understand window_only $agree: no answer"
+    [ "$code" = 200 ] || fail "/understand window_only $agree: HTTP $code, want 200: $(cat "$work/body")"
+    echo "ok: /understand window_only $agree is one ask"
 done
 answers "after an option sent twice"
 answers "after /understand's refusals"
