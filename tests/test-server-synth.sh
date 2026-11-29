@@ -320,7 +320,14 @@ for agree in file-newline true-and-1 empty-field; do
         --form-string "request={\"lm_model\":\"$NO_LM\"}" -F "audio=@$REF;type=audio/wav" "$URL/understand")" ||
         fail "/understand window_only $agree: no answer"
     [ "$code" = 200 ] || fail "/understand window_only $agree: HTTP $code, want 200: $(cat "$work/body")"
-    echo "ok: /understand window_only $agree is one ask"
+    id="$(sed -n 's/^{"id":"\([^"]*\)"}$/\1/p' "$work/body")"
+    [ -n "$id" ] || fail "/understand window_only $agree: no job id in $(cat "$work/body")"
+    deadline=$((SECONDS + REQUEST_TIMEOUT_S))
+    until grep -qF "[Server] Job $id created (understand, window only)" "$work/server.log"; do
+        [ "$SECONDS" -lt "$deadline" ] || fail "/understand window_only $agree: job $id not said windowed"
+        sleep 0.1
+    done
+    echo "ok: /understand window_only $agree is one ask, the window's"
 done
 answers "after an option sent twice"
 answers "after /understand's refusals"

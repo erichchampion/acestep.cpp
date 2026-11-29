@@ -57,6 +57,7 @@
 #endif
 
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <condition_variable>
@@ -607,9 +608,17 @@ static bool form_text(const httplib::Request &                                  
                       std::string &                                                         text,
                       bool &                                                                sent,
                       const std::function<bool(const std::string &, const std::string &)> & same = {}) {
+    // white space as ace_understand_window_word trims it (isspace), so a
+    // copy one reads as none the other does too
     auto trimmed = [](const std::string & s) {
-        const size_t a = s.find_first_not_of(" \t\r\n");
-        return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+        size_t a = 0, b = s.size();
+        while (a < b && std::isspace((unsigned char) s[a])) {
+            a++;
+        }
+        while (b > a && std::isspace((unsigned char) s[b - 1])) {
+            b--;
+        }
+        return s.substr(a, b - a);
     };
     std::vector<std::string> copies;
     for (size_t i = 0; i < req.form.get_field_count(name); i++) {
