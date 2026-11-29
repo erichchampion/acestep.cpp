@@ -12,6 +12,7 @@
 
 import {
 	asSent,
+	composedOf,
 	contentOf,
 	holdsSettings,
 	savedPending,
@@ -709,6 +710,20 @@ expect('an empty one holds none', !holdsSettings({ caption: '', solver: '' } as 
 	const kept = savedPending(composed, { caption: 'a2', lm_model: 'lm-b.gguf' } as AceRequest);
 	expect('a save keeps the composed LM model', kept.lm_model === 'lm-a.gguf', kept);
 }
+// A result whose echo names no LM model keeps the one its request asked
+// (#1182): the server resolved an empty one and doesn't say which.
+expect(
+	'a result keeps the asked LM model when the echo names none',
+	composedOf({ caption: 'a' } as AceRequest, { caption: 'a', lm_model: 'lm-a.gguf' } as AceRequest)
+		.lm_model === 'lm-a.gguf'
+);
+expect(
+	"...and the echo's own when it names one",
+	composedOf(
+		{ caption: 'a', lm_model: 'lm-e.gguf' } as AceRequest,
+		{ caption: 'a', lm_model: 'lm-a.gguf' } as AceRequest
+	).lm_model === 'lm-e.gguf'
+);
 expect(
 	'a null caption is kept as none',
 	contentOf({ caption: null } as unknown as AceRequest).caption === ''
