@@ -30,6 +30,7 @@
 		regionForNewSource,
 		regionDrawn,
 		contentOf,
+		holdsSettings,
 		withCurrentSettings,
 		frameRuleOf,
 		taskRow,
@@ -206,7 +207,7 @@
 				// the understood content, with the card's own settings, not the
 				// ones the server echoed -- unless the card holds none, an
 				// import's caption alone, which then takes the echo's (#1182)
-				const cardHasSettings = Object.keys(song.request).some((k) => k !== 'caption');
+				const cardHasSettings = holdsSettings(song.request);
 				const newRequest = !useNewRequest
 					? song.request
 					: cardHasSettings

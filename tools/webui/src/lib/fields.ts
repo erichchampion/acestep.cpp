@@ -168,6 +168,25 @@ const SETTINGS_SECTIONS: readonly FieldSection[] = [
 	...new Set(FIELDS.map((f) => f.section).filter((s) => !CONTENT_SECTIONS.includes(s)))
 ];
 
+// a pending request as the form saves it back: the form's content and
+// metadata, the edits made to it, with the LM settings it was composed with
+// kept -- the form shows its own, not the pending one's, so saving the form's
+// would write them over (cadenza-audio #1182)
+export function savedPending(existing: AceRequest | undefined, form: AceRequest): AceRequest {
+	const edited = contentOf(form);
+	return existing ? withSections(contentOf(existing), edited, CONTENT_SECTIONS) : edited;
+}
+
+// whether a request holds a setting of its own: a field of a section a
+// pending request takes from the form, given (cadenza-audio #1182)
+export function holdsSettings(r: AceRequest): boolean {
+	return FIELDS.some((f) => {
+		if (CONTENT_SECTIONS.includes(f.section)) return false;
+		const v = get(r, f.key);
+		return v != null && v !== '';
+	});
+}
+
 // a pending request loaded into the form: its content and metadata, and
 // every setting the form's -- the one section rule (cadenza-audio #1182)
 export function withCurrentSettings(incoming: AceRequest, current: AceRequest): AceRequest {

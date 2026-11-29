@@ -13,6 +13,8 @@
 import {
 	asSent,
 	contentOf,
+	holdsSettings,
+	savedPending,
 	keptAdapter,
 	withCurrentSettings,
 	batchMax,
@@ -649,6 +651,37 @@ const sameFields = (a: object, b: object) =>
 	const loaded = withCurrentSettings(composed, { caption: 'f', lm_temperature: 0.6 } as AceRequest);
 	expect('loaded into the form, the form keeps its own', loaded.lm_temperature === 0.6, loaded);
 }
+// Saving the form back into a pending request keeps the LM settings it was
+// composed with, then the synth's take records them (#1182): save, then synth.
+{
+	const composed = contentOf({ caption: 'a', lyrics: 'x', lm_temperature: 0.9 } as AceRequest);
+	const formNow = {
+		caption: 'a edited',
+		lyrics: 'y',
+		lm_temperature: 0.3,
+		solver: 'euler'
+	} as AceRequest;
+	const saved = savedPending(composed, formNow);
+	expect('the save takes the edits', saved.caption === 'a edited' && saved.lyrics === 'y', saved);
+	expect('...and keeps the composed LM settings', saved.lm_temperature === 0.9, saved);
+	expect('...and no other setting', saved.solver === undefined, saved);
+	const b = built(batchOf([saved], formNow, [], seed));
+	expect(
+		"the take's song says the composed LM settings",
+		b.expanded[0].lm_temperature === 0.9,
+		b.expanded[0]
+	);
+	expect(
+		'with nothing pending, the form is the composition',
+		savedPending(undefined, formNow).lm_temperature === 0.3
+	);
+}
+expect(
+	'a caption alone holds no settings',
+	!holdsSettings({ caption: '', duration: 0, use_cot_caption: true } as AceRequest)
+);
+expect('a task holds a setting', holdsSettings({ caption: '', task_type: 'cover' } as AceRequest));
+expect('an empty one holds none', !holdsSettings({ caption: '', solver: '' } as AceRequest));
 expect(
 	'a null caption is kept as none',
 	contentOf({ caption: null } as unknown as AceRequest).caption === ''

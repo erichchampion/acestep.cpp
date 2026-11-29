@@ -37,6 +37,7 @@
 		withCurrentSettings,
 		contentOf,
 		keptAdapter,
+		savedPending,
 		buildSynthBatch,
 		codesOf,
 		NO_TAKES_CAP,
@@ -405,7 +406,10 @@
 	// save current form edits back into pendingRequests[pendingIndex]
 	function savePending() {
 		if (app.pendingRequests.length > 0 && app.pendingIndex < app.pendingRequests.length) {
-			app.pendingRequests[app.pendingIndex] = contentOf(buildRequest());
+			app.pendingRequests[app.pendingIndex] = savedPending(
+				app.pendingRequests[app.pendingIndex],
+				buildRequest()
+			);
 		}
 	}
 
