@@ -131,15 +131,20 @@ export function clearSection(r: AceRequest, section: FieldSection): void {
 // with, its provenance. Its other settings are the form's.
 export const CONTENT_SECTIONS: readonly FieldSection[] = ['content', 'metadata'];
 const PENDING_SECTIONS: readonly FieldSection[] = [...CONTENT_SECTIONS, 'lm'];
+// and the LM model it was composed on, a routing field the batch otherwise
+// takes from the form: the LM settings' own model (cadenza-audio #1182)
+const PENDING_KEYS: readonly (keyof AceRequest)[] = ['lm_model'];
 
-// a request as a pending one is kept: its content, metadata and LM settings
-// alone, no flow, advanced, toolbar or routing setting the LM echoed into it
+// a request as a pending one is kept: its content, metadata, LM settings and
+// LM model alone, no flow, advanced, toolbar or other routing setting the LM
+// echoed into it
 // -- stripped as it is stored, so no reader has to scrub it (cadenza-audio
 // #1182). A take's song keeps those LM settings, the ones it was made with.
 export function contentOf(r: AceRequest): AceRequest {
 	const out: AceRequest = { caption: String(r.caption ?? '') };
 	for (const f of FIELDS) {
-		if (f.key === 'caption' || !PENDING_SECTIONS.includes(f.section)) continue;
+		if (f.key === 'caption') continue;
+		if (!PENDING_SECTIONS.includes(f.section) && !PENDING_KEYS.includes(f.key)) continue;
 		const v = get(r, f.key);
 		if (v !== undefined) set(out, f.key, v);
 	}
@@ -539,10 +544,12 @@ export function buildSynthBatch(
 		const base = hasSeed ? (userSeed as number) : Math.min(seed(), lastSeed);
 		toSend.push({ ...r, seed: base, synth_batch_size: synthBatch });
 		// each take's song keeps the batch size it was made at, so loading
-		// it sets the toolbar's again, and the LM settings its composition
-		// was made with, which the pending request keeps (#1182)
+		// it sets the toolbar's again, and the LM settings and model its
+		// composition was made with, which the pending request keeps -- the
+		// model a routing field the batch took from the form (#1182)
+		const song = p.lm_model ? { ...r, lm_model: p.lm_model } : r;
 		for (let take = 0; take < synthBatch; take++) {
-			expanded.push({ ...r, seed: base + take, synth_batch_size: synthBatch });
+			expanded.push({ ...song, seed: base + take, synth_batch_size: synthBatch });
 		}
 	}
 	return { toSend, expanded };
