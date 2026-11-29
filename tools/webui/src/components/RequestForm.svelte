@@ -200,7 +200,13 @@
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
 			busyLm = true;
+			// as lmCall: a job that failed or was cancelled is cleared, and
+			// one whose result fetch fails keeps its key for the next load
 			pollJob(lmId)
+				.catch((e) => {
+					clearJob('lm');
+					throw e;
+				})
 				.then(() => jobResultJson(lmId))
 				.then((results) => {
 					clearJob('lm');
@@ -210,9 +216,7 @@
 						setRequest(withCurrentSettings(results[0], app.request));
 					}
 				})
-				.catch(() => {
-					clearJob('lm');
-				})
+				.catch(() => {})
 				.finally(() => {
 					busyLm = false;
 				});
