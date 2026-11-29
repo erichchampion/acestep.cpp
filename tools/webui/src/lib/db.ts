@@ -91,12 +91,15 @@ export function loadJob(key: string): PendingJob | null {
 export function loadJobId(key: string): string | null {
 	const raw = localStorage.getItem('ace-job-' + key);
 	if (!raw) return null;
+	// a saved job's id, or a bare id as an older page saved it -- one that
+	// reads as JSON (all digits, say) is still that id (#1344)
 	try {
 		const parsed = JSON.parse(raw);
-		return parsed.id;
+		if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string') return parsed.id;
 	} catch {
-		return raw;
+		// a bare id
 	}
+	return raw;
 }
 
 export function clearJob(key: string) {

@@ -194,15 +194,6 @@
 
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
-		// a scan's understand or VAE job, which a reload can't route back to
-		// its card: cancelled on the server, not left running unseen, and its
-		// key cleared -- keys of their own, so the LM resume below never reads
-		// one as its own (#1344)
-		for (const key of ['understand', 'vae']) {
-			const id = loadJobId(key);
-			clearJob(key);
-			if (id) cancelJob(id).catch(() => {});
-		}
 		// LM job, its results recorded with the model it was sent with
 		const lmJob = loadLmJob();
 		if (lmJob) {
@@ -457,7 +448,15 @@
 			req.audio_codes = '';
 			const jobId = await fn(req);
 			saveLmJob({ id: jobId, lm_model: req.lm_model });
-			await pollJob(jobId);
+			// a job that failed or was cancelled is none to resume; one that
+			// finished keeps its key until its result is read, so a fetch
+			// the network dropped can still be resumed by a reload (#1344)
+			try {
+				await pollJob(jobId);
+			} catch (e) {
+				clearJob('lm');
+				throw e;
+			}
 			const results = await jobResultJson(jobId);
 			clearJob('lm');
 			if (results.length > 0) {
@@ -466,8 +465,6 @@
 				setRequest(withCurrentSettings(results[0], app.request));
 			}
 		} catch (e: unknown) {
-			// a job that failed or was cancelled is no job to resume (#1344)
-			clearJob('lm');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			busyLm = false;

@@ -21,7 +21,7 @@
 		jobResultUnderstand,
 		jobResultLatents
 	} from '../lib/api.js';
-	import { saveJob, clearJob, putSong } from '../lib/db.js';
+	import { putSong } from '../lib/db.js';
 	import type { AceRequest, AceTaskInfo, Song } from '../lib/types.js';
 	import { displaySongName } from '../lib/songName.js';
 	import {
@@ -181,7 +181,9 @@
 	let scanning = $state(false);
 
 	// analyze audio: send to /understand, fill form with detected metadata.
-	// persists the job under 'lm' key so page reload resumes polling.
+	// Not saved for a reload to resume: its result goes to this card, which a
+	// reload can't route it back to, and saved under the LM job's key it was
+	// resumed as one and lost (#1344).
 	// Uploads the cached latents when present so the server skips the VAE
 	// encode. Understand is the canonical "complete this raw audio" op:
 	// the source card is enriched in place with both outputs the server
@@ -201,10 +203,8 @@
 				app.request.lm_model as string,
 				app.request.synth_model as string
 			);
-			saveJob('understand', jobId);
 			await pollJob(jobId);
 			const { requests, latents } = await jobResultUnderstand(jobId);
-			clearJob('understand');
 			if (song.id != null) {
 				const useNewRequest = requests.length > 0 && !song.request.caption;
 				// the understood content, with the card's own settings, not the
@@ -237,7 +237,6 @@
 			app.pendingRequests = requests.map((r) => composedOf(r, asked));
 			app.pendingIndex = 0;
 		} catch (e: unknown) {
-			clearJob('understand');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			scanning = false;
@@ -279,14 +278,11 @@
 		scanning = true;
 		try {
 			const jobId = await vaeEncode(song.audio, app.request);
-			saveJob('vae', jobId);
 			await pollJob(jobId);
 			const latents = await jobResultLatents(jobId);
-			clearJob('vae');
 			song.latents = latents;
 			await putSong($state.snapshot(song));
 		} catch (e: unknown) {
-			clearJob('vae');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			scanning = false;

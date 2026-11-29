@@ -7,11 +7,13 @@
 # Read as code: each string literal made a placeholder and each comment
 # blanked, in one left-to-right pass, so a "//" or a "/*" in a string hides
 # nothing and a "from" in one is no re-export (cadenza-audio #1338). Then by
-# statement, each ending at its `;` or where the next `import` or `export`
-# starts a line: every `import` must be `import type` (a brace or a star may
+# statement, each ending at its `;`, where the next `import` or `export`
+# starts a line, or where one follows a block's `}` (#1344): every `import` must be `import type` (a brace or a star may
 # follow `type` unspaced; `import type from` and `import type,` import a
 # value named type), every `export ... from '...'` must be `export type`, and
-# no dynamic `import(` may appear. A self-check of these rules runs first.
+# no dynamic `import(` may appear outside a plain string -- a template's text
+# is read with its ${...}, so its prose saying "import(" is a false alarm, a
+# rewording away. A self-check of these rules runs first.
 #
 #   cmake -DFIELDS=<path to fields.ts> -P lint-webui-fields-imports.cmake
 
