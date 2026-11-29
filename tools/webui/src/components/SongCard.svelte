@@ -28,7 +28,9 @@
 		DRAG_UNSTARTED,
 		regionAfterDrag,
 		regionForNewSource,
-		regionOnSource,
+		regionDrawn,
+		frameRuleOf,
+		taskRow,
 		type DragEdge,
 		type DragPhase,
 		type DragState
@@ -113,17 +115,14 @@
 		if (isSrc) {
 			const rs = app.srcRangeStart;
 			const re = app.srcRangeEnd;
-			// the region as the engine splices it: a -1 end is the source's
-			// end, or for a start before the source its start (#1189)
-			// a bound left blank is the engine's default, start 0 and end -1
-			// (request_init), as the request is sent without it
-			// Both at the defaults is the whole song, which a lego runs as no
-			// region: drawn as none, as before (a lego's frame rule is the
-			// engine's, #1182).
+			// the region as the request's run splices it: a -1 end is the
+			// source's end, or for a start before the source its start
+			// (#1189); a bound left blank is the engine's default, 0 and -1;
+			// and a repaint always splices, a lego only when its bounds ask a
+			// region, any other task never (#1334)
 			const length = dur > 0 ? dur : song.duration;
-			const defaults = (rs ?? 0) === 0 && (re ?? -1) < 0;
-			const shown =
-				(rs != null || re != null) && !defaults ? regionOnSource(rs ?? 0, re ?? -1, length) : null;
+			const row = taskRow(app.props?.tasks, app.request.task_type || 'text2music');
+			const shown = regionDrawn(row, frameRuleOf(app.props), rs, re, length);
 			[rangeStart, rangeEnd] = shown ?? [0, 0];
 		} else {
 			// a card no longer the source draws no region and loops in none,

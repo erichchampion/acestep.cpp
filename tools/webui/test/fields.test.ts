@@ -30,7 +30,13 @@ import {
 } from '../src/lib/fields.ts';
 import type { AceRequest, AceTaskInfo } from '../src/lib/types.ts';
 import type { DragEdge } from '../src/lib/fields.ts';
-import { DRAG_UNSTARTED, rangeHolds } from '../src/lib/fields.ts';
+import {
+	DRAG_UNSTARTED,
+	frameRuleOf,
+	legoAsksRegion,
+	rangeHolds,
+	regionDrawn
+} from '../src/lib/fields.ts';
 
 let failed = 0;
 function expect(what: string, ok: boolean, got?: unknown): void {
@@ -174,6 +180,71 @@ expect('a region past the source shows nothing', same(regionOnSource(11, 12, 10)
 expect('a range holds when its end is past its start', rangeHolds(2, 5));
 expect('a range of no length holds nothing', !rangeHolds(5, 5));
 expect('a reversed range holds nothing', !rangeHolds(5, 2));
+
+// A lego's region as the engine's lego_asks_region reads it (#1334), on the
+// engine's own cases (test-model-store's): /props' rate and slack.
+const rule = frameRuleOf({ cli: { latent_fps: 25, frame_slack: 0.01 } })!;
+expect('/props gives the frame rule', rule?.fps === 25 && rule?.slack === 0.01, rule);
+expect('an older /props gives none', frameRuleOf({ cli: {} }) === undefined);
+for (const [rs, re, want] of [
+	[10, 20, true],
+	[10, -1, true],
+	[-5, -1, true],
+	[0, -1, false],
+	[20, 10, false],
+	[0, 0, false],
+	[-0.0001, -1, false],
+	[0.0001, -1, false],
+	[-0.001, -1, true],
+	[0.02, -1, false],
+	[0.05, -1, true]
+] as [number, number, boolean][]) {
+	expect(
+		`a lego from ${rs} to ${re} asks ${want ? 'a' : 'no'} region`,
+		legoAsksRegion(rs, re, rule) === want
+	);
+}
+// What the card draws (#1334): a repaint its region always, the whole song
+// at the defaults; a lego only when its bounds ask one; a task that never
+// splices none; and before /props says, as before.
+const splicing = (splice?: AceTaskInfo['splice']) => ({ ...tasks[0], splice }) as AceTaskInfo;
+expect(
+	'a repaint at the defaults draws the song',
+	same(regionDrawn(splicing('always'), rule, null, null, 10), [0, 10])
+);
+expect('a repaint draws its region', same(regionDrawn(splicing('always'), rule, 2, 5, 10), [2, 5]));
+expect(
+	'a lego at the defaults draws none',
+	same(regionDrawn(splicing('asked_region'), rule, null, null, 10), null)
+);
+expect(
+	'a lego inside the first frame draws none',
+	same(regionDrawn(splicing('asked_region'), rule, 0.02, -1, 10), null)
+);
+expect(
+	'a lego asking a region draws it',
+	same(regionDrawn(splicing('asked_region'), rule, 2, -1, 10), [2, 10])
+);
+expect(
+	'a task that never splices draws none',
+	same(regionDrawn(splicing('never'), rule, 2, 5, 10), null)
+);
+expect(
+	'an older /props: a region given draws',
+	same(regionDrawn(splicing(), undefined, 2, 5, 10), [2, 5])
+);
+expect(
+	'an older /props: the defaults draw none',
+	same(regionDrawn(undefined, undefined, 0, -1, 10), null)
+);
+expect(
+	'an older /props: none given draws none',
+	same(regionDrawn(undefined, undefined, null, null, 10), null)
+);
+expect(
+	'a lego without the frame rule: as before',
+	same(regionDrawn(splicing('asked_region'), undefined, 0.02, -1, 10), [0.02, 10])
+);
 
 // A drag's edit of the region (#1189, #1182): only the edge moved is applied
 // to the region the request asks, and that region's emptiness is the

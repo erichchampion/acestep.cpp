@@ -339,6 +339,14 @@ struct AceSynthTaskInfo {
 
 bool ace_synth_task_info(const char * task, AceSynthTaskInfo * info);
 
+// When a run of the task splices its source back over its decode, as a word:
+// "never", "always" (a repaint) or "asked_region" (a lego, when its bounds
+// ask a region: lego_asks_region). The splices column says only whether it
+// can; this tells a lego from a repaint, so a client such as the webui draws
+// a region as the run splices it (cadenza-audio #1334). NULL for a task the
+// table does not hold. A static string.
+const char * ace_synth_task_splice(const char * task);
+
 // How many tasks the table holds, and the name of its `index`th, NULL out of
 // [0, count): so a tool or a test walks the engine's own tasks, not a list of
 // its own (#1185, cadenza-audio #1198).

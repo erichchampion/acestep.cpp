@@ -1113,6 +1113,34 @@ static int scenario_splice_rule() {
             fprintf(stderr, "[Test] FAIL: a NULL request splices its source\n");
             rc = 1;
         }
+        // The splice word /props gives each task (cadenza-audio #1334) is what
+        // its runs do: never for any bounds, always for every one, or as the
+        // bounds ask a region -- walked over the table, so a task added to it
+        // is held too; and none for a task it does not hold.
+        for (int i = 0; i < ace_synth_task_count(); i++) {
+            const char * task = ace_synth_task_name(i);
+            const char * word = ace_synth_task_splice(task);
+            for (const auto & [rs, re] : {
+                     std::pair{ 10.0f, 20.0f },
+                     std::pair{ 0.0f,  -1.0f },
+                     std::pair{ 0.02f, -1.0f },
+                     std::pair{ -5.0f, -1.0f }
+            }) {
+                const bool want = !word                         ? false :
+                                  !strcmp(word, "always")       ? true :
+                                  !strcmp(word, "asked_region") ? lego_asks_region(rs, re) :
+                                                                  false;
+                if (!word || splices(task, rs, re) != want) {
+                    fprintf(stderr, "[Test] FAIL: '%s' says it splices '%s', but from %g s to %g s it splices %d\n",
+                            task, word ? word : "(none)", rs, re, splices(task, rs, re));
+                    rc = 1;
+                }
+            }
+        }
+        if (ace_synth_task_splice("remix") || ace_synth_task_splice(nullptr)) {
+            fprintf(stderr, "[Test] FAIL: a task the table does not hold has a splice word\n");
+            rc = 1;
+        }
         // The empty name the app sends, parsed as a run parses it: the
         // parser keeps its text2music default, which never splices -- the
         // "" above is a request no parse produces (cadenza-audio #1190).

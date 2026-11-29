@@ -1769,6 +1769,9 @@ static void handle_props(const httplib::Request &, httplib::Response & res) {
         yyjson_mut_obj_add_bool(doc, row, "reads_region", info.reads_region);
         yyjson_mut_obj_add_bool(doc, row, "reads_track", info.reads_track);
         yyjson_mut_obj_add_bool(doc, row, "splices", info.splices);
+        // when it splices: never, always, or when its bounds ask a region
+        // (cadenza-audio #1334)
+        yyjson_mut_obj_add_str(doc, row, "splice", ace_synth_task_splice(name));
         yyjson_mut_arr_append(tasks, row);
     }
     yyjson_mut_obj_add_val(doc, root, "tasks", tasks);
@@ -1780,6 +1783,11 @@ static void handle_props(const httplib::Request &, httplib::Response & res) {
     // the most takes a /synth batch may ask, its requests' synth_batch_size
     // summed: a client reads the cap here, not a copy of its own (#1182)
     yyjson_mut_obj_add_int(doc, cli, "max_takes", kAceSynthMaxTakes);
+    // the latent frame rate and the slack a region's frame rule reads
+    // (sec_latent_frame, lego_asks_region), for a client that asks it of a
+    // region rather than copy the constants (cadenza-audio #1334)
+    yyjson_mut_obj_add_real(doc, cli, "latent_fps", ACE_LATENT_FPS);
+    yyjson_mut_obj_add_real(doc, cli, "frame_slack", ACE_FRAME_SLACK);
 
     // default: full AceRequest with all defaults from request_init().
     // the webui reads this to populate LM placeholders.

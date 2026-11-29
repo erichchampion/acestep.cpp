@@ -246,6 +246,61 @@ export function rangeHolds(start: number, end: number): boolean {
 	return end > start;
 }
 
+// the numbers a region's frame rule reads, as /props gives them
+// (cli.latent_fps, cli.frame_slack), or undefined for a /props without them
+// -- an older server's, or none yet (cadenza-audio #1334)
+export interface FrameRule {
+	fps: number;
+	slack: number;
+}
+
+export function frameRuleOf(
+	props: { cli?: { latent_fps?: unknown; frame_slack?: unknown } } | null | undefined
+): FrameRule | undefined {
+	const fps = props?.cli?.latent_fps;
+	const slack = props?.cli?.frame_slack;
+	return typeof fps === 'number' && fps > 0 && typeof slack === 'number' && slack >= 0
+		? { fps, slack }
+		: undefined;
+}
+
+// whether a lego's bounds ask a region, as the engine's lego_asks_region
+// reads them: an end of its own past the start, or for a -1 end a start that
+// reaches a frame -- one inside the first frame, or within the slack of 0,
+// is the whole song, which a lego runs unspliced (cadenza-audio #1334)
+export function legoAsksRegion(start: number, end: number, rule: FrameRule): boolean {
+	if (end >= 0) return end > start;
+	return start > 0
+		? Math.floor(start * rule.fps + rule.slack) > 0
+		: Math.ceil(-start * rule.fps - rule.slack) > 0;
+}
+
+// the region the source card draws for a request of the task `row` with
+// bounds `start` and `end` (null when left blank: the engine's 0 and -1), on
+// a source of `duration` seconds: the region as its run splices it
+// (cadenza-audio #1334). A task that never splices draws none, a repaint
+// always draws its region -- at the defaults the whole song, which it
+// repaints -- and a lego only when its bounds ask one. Before /props says
+// when the task splices, or for an older server's, as before: a bound given,
+// and not both at the defaults.
+export function regionDrawn(
+	row: AceTaskInfo | undefined,
+	rule: FrameRule | undefined,
+	start: number | null,
+	end: number | null,
+	duration: number
+): [number, number] | null {
+	const rs = start ?? 0;
+	const re = end ?? -1;
+	if (row?.splice === 'never') return null;
+	if (row?.splice === 'always') return regionOnSource(rs, re, duration);
+	if (row?.splice === 'asked_region' && rule) {
+		return legoAsksRegion(rs, re, rule) ? regionOnSource(rs, re, duration) : null;
+	}
+	const defaults = rs === 0 && re < 0;
+	return (start != null || end != null) && !defaults ? regionOnSource(rs, re, duration) : null;
+}
+
 // the edge a waveform drag moves: 'lo' the start alone, 'hi' the end alone,
 // 'new' both -- a new range, or edges that crossed (cadenza-audio #1189)
 export type DragEdge = 'lo' | 'hi' | 'new';

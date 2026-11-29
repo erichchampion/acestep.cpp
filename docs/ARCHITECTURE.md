@@ -1039,10 +1039,10 @@ default AceRequest (source of truth for webui dropdowns and placeholders):
   "adapters": [],
   "tasks": [
     { "name": "text2music", "needs_source": false, "needs_caption": true, "cover_knobs": false,
-      "reads_region": false, "reads_track": false, "splices": false },
+      "reads_region": false, "reads_track": false, "splices": false, "splice": "never" },
     ...
   ],
-  "cli": { "max_batch": 1, "max_takes": 9 },
+  "cli": { "max_batch": 1, "max_takes": 9, "latent_fps": 25.0, "frame_slack": 0.01 },
   "default": { "caption": "", "duration": 0, ... }
 }
 ```
@@ -1054,7 +1054,12 @@ default AceRequest (source of truth for webui dropdowns and placeholders):
 `tasks` is the engine's task table, row by row in its order, as
 `ace_synth_task_info` says each: the webui offers the tasks it lists, and
 reads which take a track and which a source from it, rather than naming
-them itself (cadenza-audio #1124).
+them itself (cadenza-audio #1124). A row's `splice` says when a run of the
+task splices its source back over its decode (`ace_synth_task_splice`):
+`never`, `always` (a repaint), or `asked_region` (a lego, when its bounds
+ask a region, `lego_asks_region`). `cli.latent_fps` and `cli.frame_slack`
+are the numbers that rule reads, so the webui draws a lego's region as its
+run splices it without copying them (cadenza-audio #1334).
 
 ### Concurrency
 

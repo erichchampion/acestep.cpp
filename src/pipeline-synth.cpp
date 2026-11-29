@@ -864,6 +864,22 @@ static AceSynthTaskInfo task_info_of(const SynthTask & entry) {
     return info;
 }
 
+const char * ace_synth_task_splice(const char * task) {
+    const SynthTask * entry = task ? find_synth_task(task) : nullptr;
+    if (!entry) {
+        return nullptr;
+    }
+    switch (entry->splices) {
+        case SynthSplice::never:
+            return "never";
+        case SynthSplice::always:
+            return "always";
+        case SynthSplice::asked_region:
+            return "asked_region";
+    }
+    return nullptr;
+}
+
 bool ace_synth_task_info(const char * task, AceSynthTaskInfo * info) {
     const SynthTask * entry = task ? find_synth_task(task) : nullptr;
     if (!entry) {

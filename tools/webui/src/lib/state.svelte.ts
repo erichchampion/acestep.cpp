@@ -106,7 +106,13 @@ function saveNow() {
 	cancelAnimationFrame(saveQueued);
 	saveQueued = 0;
 	if (unsaved == null) return;
-	localStorage.setItem(STORAGE_KEY, unsaved);
+	try {
+		localStorage.setItem(STORAGE_KEY, unsaved);
+	} catch (e) {
+		// full or blocked, as load() allows for: the page goes on, unsaved
+		// (cadenza-audio #1182)
+		console.warn('ace: could not save the settings', e);
+	}
 	unsaved = null;
 }
 addEventListener('pagehide', saveNow);

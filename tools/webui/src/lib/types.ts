@@ -56,6 +56,9 @@ export interface AceTaskInfo {
 	reads_region: boolean;
 	reads_track: boolean;
 	splices: boolean;
+	// when it splices (ace_synth_task_splice): never, always, or when its
+	// bounds ask a region -- absent from an older server's (cadenza-audio #1334)
+	splice?: 'never' | 'always' | 'asked_region';
 }
 
 // GET /props response
@@ -70,8 +73,14 @@ export interface AceProps {
 	adapters: string[];
 	// absent from an older server's /props
 	tasks?: AceTaskInfo[];
-	// max_takes is absent from an older server's /props (cadenza-audio #1182)
-	cli: { max_batch?: number; max_takes?: number } & Record<string, string | number | undefined>;
+	// max_takes is absent from an older server's /props (cadenza-audio #1182),
+	// latent_fps and frame_slack too (#1334)
+	cli: {
+		max_batch?: number;
+		max_takes?: number;
+		latent_fps?: number;
+		frame_slack?: number;
+	} & Record<string, string | number | undefined>;
 	default: AceRequest;
 	presets: {
 		turbo: { inference_steps: number; guidance_scale: number; shift: number };
