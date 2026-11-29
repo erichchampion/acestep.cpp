@@ -121,7 +121,12 @@ export function loadLmJob(): LmJob | null {
 	if (!raw) return null;
 	try {
 		const parsed = JSON.parse(raw);
-		if (parsed && typeof parsed.id === 'string') return parsed;
+		if (parsed && typeof parsed.id === 'string') {
+			return {
+				id: parsed.id,
+				lm_model: typeof parsed.lm_model === 'string' ? parsed.lm_model : undefined
+			};
+		}
 	} catch {
 		// a bare id
 	}

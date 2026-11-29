@@ -195,10 +195,14 @@
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
 		// a scan's understand or VAE job, which a reload can't route back to
-		// its card: cleared, as before, but under keys of their own, so the
-		// LM resume below never reads one as its own (#1344)
-		clearJob('understand');
-		clearJob('vae');
+		// its card: cancelled on the server, not left running unseen, and its
+		// key cleared -- keys of their own, so the LM resume below never reads
+		// one as its own (#1344)
+		for (const key of ['understand', 'vae']) {
+			const id = loadJobId(key);
+			clearJob(key);
+			if (id) cancelJob(id).catch(() => {});
+		}
 		// LM job, its results recorded with the model it was sent with
 		const lmJob = loadLmJob();
 		if (lmJob) {
@@ -462,6 +466,8 @@
 				setRequest(withCurrentSettings(results[0], app.request));
 			}
 		} catch (e: unknown) {
+			// a job that failed or was cancelled is no job to resume (#1344)
+			clearJob('lm');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			busyLm = false;

@@ -237,6 +237,7 @@
 			app.pendingRequests = requests.map((r) => composedOf(r, asked));
 			app.pendingIndex = 0;
 		} catch (e: unknown) {
+			clearJob('understand');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			scanning = false;
@@ -285,6 +286,7 @@
 			song.latents = latents;
 			await putSong($state.snapshot(song));
 		} catch (e: unknown) {
+			clearJob('vae');
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			scanning = false;

@@ -30,9 +30,11 @@ function(code_only var)
     # a comment becomes a space, a string the placeholder
     string(REGEX REPLACE "@q@/\\*([^@]|@[^q]|@q[^@])*@q@" " " text "${text}")
     string(REGEX REPLACE "@q@//[^\n]*@q@" " " text "${text}")
-    # the code with its strings kept, comments gone: a template literal's
-    # ${...} is code, where a dynamic import can sit (cadenza-audio #1338)
-    string(REPLACE "@q@" "" kept "${text}")
+    # the code with its template literals kept, comments and plain strings
+    # gone: a template's ${...} is code, where a dynamic import can sit, and
+    # a plain string's "import(" is text (cadenza-audio #1338, #1344)
+    string(REGEX REPLACE "@q@['\"]([^@]|@[^q]|@q[^@])*@q@" "@str@" kept "${text}")
+    string(REPLACE "@q@" "" kept "${kept}")
     set(${var}_with_strings "${kept}" PARENT_SCOPE)
     string(REGEX REPLACE "@q@([^@]|@[^q]|@q[^@])*@q@" "@str@" text "${text}")
     set(${var} "${text}" PARENT_SCOPE)
@@ -47,10 +49,10 @@ function(value_imports text with_strings out)
     endif()
     # a statement ends at its `;`, or where the next import or export starts
     # a line
-    string(REGEX REPLACE "\n([ \t]*(import([ \t{*]|@str@|$)|export[^A-Za-z0-9_$.:=,)]))" "@semi@\n\\1" text "${text}")
+    string(REGEX REPLACE "\n([ \t]*(import([ \t\n{*]|@str@|$)|export[^A-Za-z0-9_$.:=,)]))" "@semi@\n\\1" text "${text}")
     # ...or where one follows a block's `}` on its line, with no `;` between
     # (cadenza-audio #1344)
-    string(REGEX REPLACE "}([ \t]*(import([ \t{*]|@str@)|export[ \t{*]))" "}@semi@\\1" text "${text}")
+    string(REGEX REPLACE "}([ \t]*(import([ \t\n{*]|@str@)|export[ \t\n{*]))" "}@semi@\\1" text "${text}")
     string(REPLACE "@semi@" ";" statements "${text}")
     foreach(statement IN LISTS statements)
         string(STRIP "${statement}" statement)
@@ -157,7 +159,9 @@ const K = {
 	b: 2
 };
 ----
-function f() {} export const z = 1;]=])
+function f() {} export const z = 1;
+----
+export const msg = 'no import(here)';]=])
 set(bad_text [=[import{ x } from './y.js';
 ----
 export { x } from './y.js';
@@ -216,7 +220,10 @@ const t = `${await import('./x.js')}`;
 ----
 function f() {} import { x } from './y.js';
 ----
-function g() {} export { y } from './y.js';]=])
+function g() {} export { y } from './y.js';
+----
+function f() {} import
+	{ x } from "./y.js";]=])
 # The samples, one string each kind, `----` lines between them: their
 # semicolons made markers before they are split, as CMake lists split there.
 foreach(kind good bad)
@@ -228,8 +235,8 @@ endforeach()
 # every sample split apart as written: a semicolon unmarked would split one
 list(LENGTH good_samples n_good)
 list(LENGTH bad_samples n_bad)
-if(NOT n_good EQUAL 19 OR NOT n_bad EQUAL 23)
-    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 19 and 23")
+if(NOT n_good EQUAL 20 OR NOT n_bad EQUAL 24)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 20 and 24")
 endif()
 foreach(kind good bad)
     foreach(sample IN LISTS ${kind}_samples)
