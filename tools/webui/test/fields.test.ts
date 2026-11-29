@@ -682,6 +682,33 @@ expect(
 );
 expect('a task holds a setting', holdsSettings({ caption: '', task_type: 'cover' } as AceRequest));
 expect('an empty one holds none', !holdsSettings({ caption: '', solver: '' } as AceRequest));
+// ...and the LM model it was composed on, which its take's song keeps; the
+// /synth request is the form's routing (#1182 item 27).
+{
+	const composed = contentOf({
+		caption: 'a',
+		lm_model: 'lm-a.gguf',
+		synth_model: 'dit-a'
+	} as AceRequest);
+	expect('a pending request keeps its LM model', composed.lm_model === 'lm-a.gguf', composed);
+	expect('...but not its DiT', composed.synth_model === undefined, composed);
+	const b = built(
+		batchOf([composed], { caption: 'a', lm_model: 'lm-b.gguf', synth_model: 'dit-b' }, [], seed)
+	);
+	expect(
+		"a take's song keeps its composition's LM model",
+		b.expanded[0].lm_model === 'lm-a.gguf',
+		b.expanded[0]
+	);
+	expect("...and the form's DiT", b.expanded[0].synth_model === 'dit-b', b.expanded[0]);
+	expect(
+		"the /synth request is the form's routing",
+		b.toSend[0].lm_model === 'lm-b.gguf',
+		b.toSend[0]
+	);
+	const kept = savedPending(composed, { caption: 'a2', lm_model: 'lm-b.gguf' } as AceRequest);
+	expect('a save keeps the composed LM model', kept.lm_model === 'lm-a.gguf', kept);
+}
 expect(
 	'a null caption is kept as none',
 	contentOf({ caption: null } as unknown as AceRequest).caption === ''
