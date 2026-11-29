@@ -30,6 +30,7 @@
 		regionForNewSource,
 		regionDrawn,
 		contentOf,
+		composedOf,
 		holdsSettings,
 		withCurrentSettings,
 		frameRuleOf,
@@ -231,7 +232,7 @@
 			if (requests.length > 0) {
 				setRequest(withCurrentSettings(requests[0], app.request));
 			}
-			app.pendingRequests = requests.map(contentOf);
+			app.pendingRequests = requests.map((r) => composedOf(r, app.request));
 			app.pendingIndex = 0;
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));

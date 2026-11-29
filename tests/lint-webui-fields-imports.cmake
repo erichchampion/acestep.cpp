@@ -43,16 +43,16 @@ function(value_imports text out)
     endif()
     # a statement ends at its `;`, or where the next import or export starts
     # a line
-    string(REGEX REPLACE "\n([ \t]*(import|export)([^A-Za-z0-9_$]|$))" "@semi@\n\\1" text "${text}")
+    string(REGEX REPLACE "\n([ \t]*(import|export)([^A-Za-z0-9_$.]|$))" "@semi@\n\\1" text "${text}")
     string(REPLACE "@semi@" ";" statements "${text}")
     foreach(statement IN LISTS statements)
         string(STRIP "${statement}" statement)
-        if(statement MATCHES "^import([^A-Za-z0-9_$]|$)")
+        if(statement MATCHES "^import([^A-Za-z0-9_$.]|$)")
             if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]"
-               OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from[ \t\n]|[ \t\n]*,)")
+               OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from([ \t\n]|@str@)|[ \t\n]*,)")
                 string(APPEND bad "\n  ${statement}")
             endif()
-        elseif(statement MATCHES "^export[^A-Za-z0-9_$]" AND statement MATCHES "[ \t\n}*]from[ \t\n]*@str@[ \t\n]*$")
+        elseif(statement MATCHES "^export[^A-Za-z0-9_$]" AND statement MATCHES "[ \t\n}*]from[ \t\n]*@str@")
             if(NOT statement MATCHES "^export[ \t\n]+type[ \t\n{*]")
                 string(APPEND bad "\n  ${statement}")
             endif()
@@ -94,7 +94,11 @@ export function f() {
 	return 'read from' + 'x';
 }
 ----
-export const u = 'http://a';]=])
+export const u = 'http://a';
+----
+import.meta.dirname;
+----
+const a = 1; import.meta.url;]=])
 set(bad_text [=[import{ x } from './y.js';
 ----
 export { x } from './y.js';
@@ -133,7 +137,17 @@ export {
 ----
 export {
 	a
-} from './y.js']=])
+} from './y.js'
+----
+export { x } from './y.js'
+const z = 1;
+----
+export * from './y.js'
+function f() {}
+----
+export * from './y.js' with { type: 'json' };
+----
+import type from'./x.js';]=])
 # The samples, one string each kind, `----` lines between them: their
 # semicolons made markers before they are split, as CMake lists split there.
 foreach(kind good bad)
@@ -145,8 +159,8 @@ endforeach()
 # every sample split apart as written: a semicolon unmarked would split one
 list(LENGTH good_samples n_good)
 list(LENGTH bad_samples n_bad)
-if(NOT n_good EQUAL 11 OR NOT n_bad EQUAL 15)
-    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 11 and 15")
+if(NOT n_good EQUAL 13 OR NOT n_bad EQUAL 19)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 13 and 19")
 endif()
 foreach(kind good bad)
     foreach(sample IN LISTS ${kind}_samples)
@@ -166,11 +180,24 @@ if(NOT DEFINED FIELDS OR NOT EXISTS "${FIELDS}")
     message(FATAL_ERROR "lint-webui-fields-imports: FIELDS='${FIELDS}' is not a file")
 endif()
 file(READ "${FIELDS}" text)
+# A second net, on the raw lines: each that starts with `import` must be
+# `import type`. A quote or backtick in a regex literal starts a string the
+# read as code can't tell from one, which could hide what follows it; an
+# import starts its line, which no literal hides. (One after a statement on
+# the same line as such a regex is still unseen.)
+file(STRINGS "${FIELDS}" raw_lines REGEX "^[ \t]*import([ \t{*'\"]|$)")
+set(raw_bad "")
+foreach(line IN LISTS raw_lines)
+    if(NOT line MATCHES "^[ \t]*import[ \t]+type[ \t{*]" OR line MATCHES "^[ \t]*import[ \t]+type([ \t]+from[ \t'\"]|[ \t]*,)")
+        string(APPEND raw_bad "\n  ${line}")
+    endif()
+endforeach()
 code_only(text)
 value_imports("${text}" bad)
+string(APPEND bad "${raw_bad}")
 if(NOT bad STREQUAL "")
     message(FATAL_ERROR "lint-webui-fields-imports: ${FIELDS} imports a value, which "
                         "fields.test.ts cannot load under Node; import types alone, or move "
-                        "the value's use out of fields.ts:${bad}")
+                        "the value's use out of fields.ts (a string shown as @str@):${bad}")
 endif()
 message(STATUS "lint-webui-fields-imports: fields.ts imports types alone")

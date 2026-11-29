@@ -36,6 +36,7 @@
 		clearSection,
 		withCurrentSettings,
 		contentOf,
+		composedOf,
 		keptAdapter,
 		savedPending,
 		buildSynthBatch,
@@ -193,7 +194,7 @@
 				.then(() => jobResultJson(lmId))
 				.then((results) => {
 					clearJob('lm');
-					app.pendingRequests = results.map(contentOf);
+					app.pendingRequests = results.map((r) => composedOf(r, app.request));
 					app.pendingIndex = 0;
 					if (results.length > 0) {
 						setRequest(withCurrentSettings(results[0], app.request));
@@ -441,7 +442,7 @@
 			const results = await jobResultJson(jobId);
 			clearJob('lm');
 			if (results.length > 0) {
-				app.pendingRequests = results.map(contentOf);
+				app.pendingRequests = results.map((r) => composedOf(r, req));
 				app.pendingIndex = 0;
 				setRequest(withCurrentSettings(results[0], app.request));
 			}
