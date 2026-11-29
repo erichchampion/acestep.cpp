@@ -30,24 +30,28 @@ function(code_only var)
     # a comment becomes a space, a string the placeholder
     string(REGEX REPLACE "@q@/\\*([^@]|@[^q]|@q[^@])*@q@" " " text "${text}")
     string(REGEX REPLACE "@q@//[^\n]*@q@" " " text "${text}")
+    # the code with its strings kept, comments gone: a template literal's
+    # ${...} is code, where a dynamic import can sit (cadenza-audio #1338)
+    string(REPLACE "@q@" "" kept "${text}")
+    set(${var}_with_strings "${kept}" PARENT_SCOPE)
     string(REGEX REPLACE "@q@([^@]|@[^q]|@q[^@])*@q@" "@str@" text "${text}")
     set(${var} "${text}" PARENT_SCOPE)
 endfunction()
 
 # The statements of code_only'd `text` that import or re-export a value,
 # listed in `out` (empty when none), one per line.
-function(value_imports text out)
+function(value_imports text with_strings out)
     set(bad "")
-    if(text MATCHES "(^|[^A-Za-z0-9_$.])import[ \t\n]*\\(")
+    if(with_strings MATCHES "(^|[^A-Za-z0-9_$.])import[ \t\n]*\\(")
         string(APPEND bad "\n  a dynamic import(...)")
     endif()
     # a statement ends at its `;`, or where the next import or export starts
     # a line
-    string(REGEX REPLACE "\n([ \t]*(import|export)([^A-Za-z0-9_$.]|$))" "@semi@\n\\1" text "${text}")
+    string(REGEX REPLACE "\n([ \t]*(import([ \t{*]|@str@|$)|export[^A-Za-z0-9_$.:=,)]))" "@semi@\n\\1" text "${text}")
     string(REPLACE "@semi@" ";" statements "${text}")
     foreach(statement IN LISTS statements)
         string(STRIP "${statement}" statement)
-        if(statement MATCHES "^import([^A-Za-z0-9_$.]|$)")
+        if(statement MATCHES "^import([ \t\n{*]|@str@|$)")
             if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]"
                OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from([ \t\n]|@str@)|[ \t\n]*,)")
                 string(APPEND bad "\n  ${statement}")
@@ -78,7 +82,7 @@ function(raw_value_imports text out)
     string(REPLACE "\n" ";" lines "${text}")
     set(bad "")
     foreach(line IN LISTS lines)
-        if(line MATCHES "^[ \t]*import[ \t]*({|\\*|'|\"|[A-Za-z_$][A-Za-z0-9_$]*[ \t]*(,|from[ \t'\"]))"
+        if(line MATCHES "^[ \t]*import([ \t]*({|\\*|'|\")|[ \t]+[A-Za-z_$][A-Za-z0-9_$]*[ \t]*(,|from[ \t'\"]))"
            AND NOT line MATCHES "^[ \t]*import[ \t]+type[ \t{*]"
            OR line MATCHES "^[ \t]*import[ \t]+type([ \t]+from[ \t'\"]|[ \t]*,)"
            OR (line MATCHES "^[ \t]*export[ \t]*({[^}]*}|\\*)[ \t]*(as[ \t]+[A-Za-z_$][A-Za-z0-9_$]*[ \t]*)?from[ \t]*['\"]"))
@@ -138,7 +142,17 @@ export const y = 1;
 ----
 const help = `
 import x
-`;]=])
+`;
+----
+/*
+ important, see below
+*/
+export const y = 1;
+----
+const K = {
+	import: 1,
+	b: 2
+};]=])
 set(bad_text [=[import{ x } from './y.js';
 ----
 export { x } from './y.js';
@@ -191,7 +205,9 @@ import type from'./x.js';
 ----
 const re = /`/;
 export { x } from './y.js';
-const t = `a`;]=])
+const t = `a`;
+----
+const t = `${await import('./x.js')}`;]=])
 # The samples, one string each kind, `----` lines between them: their
 # semicolons made markers before they are split, as CMake lists split there.
 foreach(kind good bad)
@@ -203,8 +219,8 @@ endforeach()
 # every sample split apart as written: a semicolon unmarked would split one
 list(LENGTH good_samples n_good)
 list(LENGTH bad_samples n_bad)
-if(NOT n_good EQUAL 16 OR NOT n_bad EQUAL 20)
-    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 16 and 20")
+if(NOT n_good EQUAL 18 OR NOT n_bad EQUAL 21)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 18 and 21")
 endif()
 foreach(kind good bad)
     foreach(sample IN LISTS ${kind}_samples)
@@ -213,7 +229,7 @@ foreach(kind good bad)
         string(REPLACE "@semi@" ";" sample_shown "${sample}")
         set(code "${sample}")
         code_only(code)
-        value_imports("${code}" found)
+        value_imports("${code}" "${code_with_strings}" found)
         string(REPLACE "@semi@" ";" raw "${sample}")
         raw_value_imports("${raw}" raw_found)
         string(APPEND found "${raw_found}")
@@ -229,7 +245,7 @@ endif()
 file(READ "${FIELDS}" text)
 set(raw_text "${text}")
 code_only(text)
-value_imports("${text}" bad)
+value_imports("${text}" "${text_with_strings}" bad)
 raw_value_imports("${raw_text}" raw_bad)
 string(APPEND bad "${raw_bad}")
 if(NOT bad STREQUAL "")
