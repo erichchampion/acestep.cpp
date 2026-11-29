@@ -231,9 +231,10 @@ static bool refuse_empty_region(SynthState & s, float end, float start) {
         return false;
     }
     g_test_region_empty.fetch_add(1);
-    // Named by the request the region is read from, its first (prepare_region
-    // reads reqs[0]), as the batch rule names an inverted one (#1193).
-    synth_refuse(s, kAceRefusalRegionEmpty, 0);
+    // The batch's (-1): the region is the batch's, read here against its
+    // source, as SourceTooLong is. The batch rule names the request whose
+    // own bounds invert it (#1193).
+    synth_refuse(s, kAceRefusalRegionEmpty);
     fprintf(stderr, "[Region] ERROR: end (%.1f) <= start (%.1f)\n", end, start);
     return true;
 }
@@ -286,7 +287,7 @@ static bool refuse_region(const AceSynth * ctx, const AceRequest & r, SynthState
         region_frames_in(s.rs, s.re, (int) T, t0, t1);
         if (t1 <= t0) {
             g_test_region_no_frame.fetch_add(1);
-            synth_refuse(s, kAceRefusalRegionNoFrame, 0);
+            synth_refuse(s, kAceRefusalRegionNoFrame);
             fprintf(stderr, "[Region] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
             return true;
         }
@@ -348,10 +349,11 @@ static bool prepare_region(const AceSynth *   ctx,
     float rs_raw   = r.repainting_start;
     float re_raw   = r.repainting_end;
     float end_time = asked_region_end(rs_raw, re_raw, src_dur);
-    // A region that ends at or before its start -- an inverted repaint, or a
-    // start at or past the source's end with the -1 end, which reads as the
+    // A region that ends at or before its start once its -1 end is read --
+    // a start at or past the source's end, the -1 end reading as the
     // source's end -- is refused here, before its pad or its source's encode,
-    // as refuse_region would refuse it after (#1134).
+    // as refuse_region would refuse it after (#1134). Bounds inverted on
+    // their own are the batch rule's, before any job (#1193).
     if (refuse_empty_region(s, end_time, rs_raw)) {
         return false;
     }

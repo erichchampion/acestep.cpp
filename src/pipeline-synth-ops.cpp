@@ -411,7 +411,7 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
     const int test_most = g_test_run_length_most.load();
     if (frames_past_run_most(s.T) || (test_most > 0 && s.T > test_most)) {
         fprintf(stderr, "[Resolve-T] ERROR: T=%d exceeds silence_latent max %d, skipping\n", s.T,
-                ACE_MAX_LATENT_FRAMES);
+                test_most > 0 && test_most < ACE_MAX_LATENT_FRAMES ? test_most : ACE_MAX_LATENT_FRAMES);
         // Named by the take whose codes set it, if codes did -- not a source,
         // whose length is the batch's (#1193).
         const bool by_codes = !(s.use_source_context && s.have_cover) && s.have_codes;
@@ -755,7 +755,7 @@ int ops_build_context(const AceSynth * ctx, const AceRequest * reqs, int batch_n
         // this is a backstop, uncounted, should a run reach here another way.
         if (s.repaint_t1 <= s.repaint_t0) {
             fprintf(stderr, "[Build-Context] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
-            synth_refuse(s, kAceRefusalRegionNoFrame, 0);
+            synth_refuse(s, kAceRefusalRegionNoFrame);
             return -1;
         }
     }
