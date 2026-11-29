@@ -126,6 +126,9 @@ struct SynthState {
     AceSynthTaskInfo task{};
     bool             have_codes;
     int              max_codes_len;
+    // The request whose codes are the longest (max_codes_len), -1 for none:
+    // the take a length its codes set past a run's most is named by (#1193).
+    int              max_codes_request = -1;
 
     // audio_codes parsed once per request in ops_resolve_params, reused by
     // ops_build_context. Indexed [0..batch_n). Empty entries mean no codes.
@@ -174,6 +177,8 @@ struct SynthState {
     // reason run_task hands out through ace_synth_job_run_dit's `refused`
     // (cadenza-audio #1193). NULL for a run that failed otherwise.
     const char * refusal = nullptr;
+    // The request the refusal names, -1 for the batch's.
+    int          refusal_request = -1;
     // Why the run failed otherwise, where an op could tell (synth_failed):
     // the first failure said, which run_task hands out through `refused`'s
     // failure and failed (cadenza-audio #1092). none for a run that has not.
@@ -276,6 +281,16 @@ inline bool cover_switches_context(const SynthState & s) {
 // #1154).
 inline bool cover_blends_noise(const SynthState & s) {
     return s.task.cover_knobs && s.have_cover && s.rr.cover_noise_strength > 0.0f;
+}
+
+// The run's refusal of its request partway (cadenza-audio #1193): `reason`, a
+// static kAceRefusal*, and the request it names, -1 for the batch's. The
+// one way a run refuses, so no request-driven failure is said as the
+// pipeline failing for want of it. True, for a caller to return.
+inline bool synth_refuse(SynthState & s, const char * reason, int request = -1) {
+    s.refusal         = reason;
+    s.refusal_request = request;
+    return true;
 }
 
 // Whether a lego's bounds ask for a region, read as a repaint reads them

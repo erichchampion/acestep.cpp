@@ -32,6 +32,18 @@ int ops_fsq_roundtrip(const AceSynth * ctx, SynthState & s);
 // text2music's codes that are not empty yet hold none (cadenza-audio #1159).
 bool ops_codes_given(const std::string & codes);
 
+// The latent frames one audio code holds: codes at 5 Hz, latents at 25 Hz.
+inline constexpr int ACE_LATENT_FRAMES_PER_CODE = 5;
+
+// The duration a run of no source and no codes is as long as: its first
+// request's, or the engine's default 30 s for none (ops_resolve_params).
+inline constexpr float ACE_DEFAULT_DURATION_SEC = 30.0f;
+float ops_request_duration(const AceRequest & r);
+
+// The latent frames `codes` set a run to, before its patch: ops_resolve_T's
+// length for a run from codes; 0 for none (cadenza-audio #1193).
+long long ops_codes_frames(const std::string & codes);
+
 // Resolve shared DiT params (steps, guidance, shift) and scan audio_codes.
 int ops_resolve_params(const AceSynth * ctx, const AceRequest * reqs, int batch_n, SynthState & s);
 

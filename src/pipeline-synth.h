@@ -92,8 +92,11 @@ inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
 //   (cadenza-audio #1182);
 // - the reasons a run refuses its request partway, handed out through
 //   ace_synth_job_run_dit's `refused` (cadenza-audio #1193), the last the
-//   run's length -- its duration, its audio codes or its source, whichever
-//   sets it -- past a run's most frames.
+//   run's length -- its duration or its audio codes, whichever sets it --
+//   past a run's most frames: a source past the most is refused first, as
+//   SourceTooLong. An inverted region of its own and a length its duration
+//   or codes set past the most need no source, so the batch rule refuses
+//   them too, before any job; the run's checks hold what it can't know.
 #define ACE_REFUSALS(X)                                                                                              \
     X(BatchEmpty, "a batch holds one request at least")                                                              \
     X(UnknownTask, "unknown task_type")                                                                              \
@@ -109,7 +112,7 @@ inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
     X(RegionEmpty, "the region ends at or before its start")                                                         \
     X(RegionNoFrame, "the region covers no latent frame")                                                            \
     X(SourceTooLong, "the source, with its pads if any, is past a run's most frames")                                \
-    X(LengthTooLong, "the run's length (its duration, codes or source) is past a run's most frames")
+    X(LengthTooLong, "the run's length (its duration or codes) is past a run's most frames")
 
 #define ACE_REFUSAL_CONSTANT(name, text) inline constexpr const char * kAceRefusal##name = text;
 ACE_REFUSALS(ACE_REFUSAL_CONSTANT)

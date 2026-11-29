@@ -1338,6 +1338,97 @@ static int scenario_task_table() {
             rc = 1;
         }
     }
+    // A request's own faults that need no source are refused before any job
+    // (cadenza-audio #1193): a repaint's region of its own that ends at or
+    // before its start -- not one whose -1 end reads against the source, nor
+    // a lego's inverted bounds, which ask no region -- and a length its
+    // duration or codes set past a run's most, the codes' named by their take
+    // and the duration's as the batch's. A source task's length is its
+    // source's, so its duration is not asked.
+    {
+        struct Region {
+            const char * task;
+            float        rs, re;
+            bool         refused;
+        };
+
+        for (const Region & c : {
+                 Region{ "repaint", 1.5f, 0.5f,  true  },
+                 Region{ "repaint", 1.5f, 1.5f,  true  },
+                 Region{ "repaint", 1.5f, -1.0f, false },
+                 Region{ "repaint", 0.5f, 1.5f,  false },
+                 Region{ "lego",    1.5f, 0.5f,  false }
+        }) {
+            AceRequest r;
+            request_init(&r);
+            r.task_type        = c.task;
+            r.caption          = "a short test";
+            r.repainting_start = c.rs;
+            r.repainting_end   = c.re;
+            AceSynthBatchRefusal why;
+            const bool           refused = ace_synth_batch_refused(&r, 1, &why);
+            if (refused != c.refused ||
+                (refused && (why.request != 0 || !why.reason || strcmp(why.reason, kAceRefusalRegionEmpty)))) {
+                fprintf(stderr, "[Test] FAIL: a %s of %.1f..%.1f s: refused %d (%s), want %d\n", c.task, c.rs, c.re,
+                        refused, refused && why.reason ? why.reason : "no reason", c.refused);
+                rc = 1;
+            }
+        }
+        auto codes = [](int n) {
+            std::string out;
+            for (int i = 0; i < n; i++) {
+                out += i ? ",1" : "1";
+            }
+            return out;
+        };
+        const int most_codes = ACE_MAX_LATENT_FRAMES / ACE_LATENT_FRAMES_PER_CODE;
+        AceRequest a[2];
+        for (AceRequest & r : a) {
+            request_init(&r);
+            r.task_type = "text2music";
+            r.caption   = "lofi";
+        }
+        a[0].audio_codes = codes(4);
+        a[1].audio_codes = codes(most_codes);
+        AceSynthBatchRefusal held{ -7, "untouched" };
+        if (ace_synth_batch_refused(a, 2, &held)) {
+            fprintf(stderr, "[Test] FAIL: codes of a run's most were refused (%s)\n", held.reason);
+            rc = 1;
+        }
+        a[1].audio_codes = codes(most_codes + 1);
+        AceSynthBatchRefusal past;
+        if (!ace_synth_batch_refused(a, 2, &past) || past.request != 1 || !past.reason ||
+            strcmp(past.reason, kAceRefusalLengthTooLong)) {
+            fprintf(stderr, "[Test] FAIL: codes past a run's most were not refused by their take (%d: %s)\n",
+                    past.request, past.reason ? past.reason : "no reason");
+            rc = 1;
+        }
+        AceRequest one;
+        request_init(&one);
+        one.task_type = "text2music";
+        one.caption   = "lofi";
+        for (const auto & [duration, refused] : {
+                 std::pair{ 0.0f, false },
+                 std::pair{ latent_frames_sec(ACE_MAX_LATENT_FRAMES), false },
+                 std::pair{ latent_frames_sec(ACE_MAX_LATENT_FRAMES) + 60.0f, true }
+        }) {
+            one.duration = duration;
+            AceSynthBatchRefusal why;
+            const bool           said = ace_synth_batch_refused(&one, 1, &why);
+            if (said != refused ||
+                (said && (why.request != -1 || !why.reason || strcmp(why.reason, kAceRefusalLengthTooLong)))) {
+                fprintf(stderr, "[Test] FAIL: a text2music of %.0f s: refused %d (%s), want %d\n", duration, said,
+                        said && why.reason ? why.reason : "no reason", refused);
+                rc = 1;
+            }
+        }
+        one.task_type = "cover";
+        one.duration  = latent_frames_sec(ACE_MAX_LATENT_FRAMES) + 60.0f;
+        if (ace_synth_batch_refused(&one, 1, nullptr)) {
+            fprintf(stderr, "[Test] FAIL: a cover's duration was asked, not its source's length\n");
+            rc = 1;
+        }
+    }
     // The batch rule names the field a shared setting differs in, and none
     // for any other refusal; a planned batch asks its first's caption alone
     // (cadenza-audio #1165).
@@ -2176,8 +2267,9 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         rc = 1;
     }
     // A text2music asked a duration past a run's most frames is refused
-    // partway -- by ops_resolve_T, before its text encode -- with the run's
-    // length reason, not as the pipeline failing (#1193).
+    // before its job -- by the batch rule run_task asks, as ops_resolve_T
+    // would after -- with the run's length reason, not as the pipeline
+    // failing (#1193).
     {
         AceRequest r;
         request_init(&r);
@@ -2378,7 +2470,9 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
     // A region that ends at or before its start once its -1 end is read is
     // refused before its pad and its source's encode, by a repaint and a lego
     // alike: a start past the source's end with -1 (which reads as the
-    // source's end), and an inverted repaint (cadenza-audio #1134).
+    // source's end) (cadenza-audio #1134). An inverted repaint of its own
+    // needs no source to be refused: the batch rule refuses it before its
+    // job, so the run's check never counts it (#1193).
     {
         struct Case {
             const char * task;
@@ -2387,8 +2481,7 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
 
         for (const Case & c : {
                  Case{ "repaint", (float) seconds + 1.0f, -1.0f },
-                 Case{ "lego",    (float) seconds + 1.0f, -1.0f },
-                 Case{ "repaint", 1.5f,                   0.5f  }
+                 Case{ "lego",    (float) seconds + 1.0f, -1.0f }
         }) {
             AceSynthEncodes empty;
             const int       before = ace_test_region_empty();
@@ -2399,6 +2492,14 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
                         c.rs, c.re);
                 rc = 1;
             }
+        }
+        AceSynthEncodes empty;
+        const int       before = ace_test_region_empty();
+        if (!run("repaint", source.data(), NULL, empty, true, 0, nullptr, 1.5f, 0.5f) ||
+            ace_test_region_empty() != before || last_refusal.request != 0 || !last_refusal.reason ||
+            strcmp(last_refusal.reason, kAceRefusalRegionEmpty)) {
+            fprintf(stderr, "[Test] FAIL: an inverted repaint was not refused by the batch rule, before its job\n");
+            rc = 1;
         }
     }
     // run_task refuses a batch the engine's batch rule refuses, before its

@@ -231,7 +231,7 @@ static bool refuse_empty_region(SynthState & s, float end, float start) {
         return false;
     }
     g_test_region_empty.fetch_add(1);
-    s.refusal = kAceRefusalRegionEmpty;
+    synth_refuse(s, kAceRefusalRegionEmpty);
     fprintf(stderr, "[Region] ERROR: end (%.1f) <= start (%.1f)\n", end, start);
     return true;
 }
@@ -284,7 +284,7 @@ static bool refuse_region(const AceSynth * ctx, const AceRequest & r, SynthState
         region_frames_in(s.rs, s.re, (int) T, t0, t1);
         if (t1 <= t0) {
             g_test_region_no_frame.fetch_add(1);
-            s.refusal = kAceRefusalRegionNoFrame;
+            synth_refuse(s, kAceRefusalRegionNoFrame);
             fprintf(stderr, "[Region] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
             return true;
         }
@@ -309,7 +309,7 @@ static bool refuse_past_run_most(SynthState & s, long long frames, const char * 
         return false;
     }
     g_test_source_too_long.fetch_add(1);
-    s.refusal = kAceRefusalSourceTooLong;
+    synth_refuse(s, kAceRefusalSourceTooLong);
     fprintf(stderr, "[Synth-Run] ERROR: %s, %lld frames, is past a run's most, %d\n", what, frames,
             ACE_MAX_LATENT_FRAMES);
     return true;
@@ -1044,6 +1044,23 @@ static const char * request_own_fault(const AceRequest & req, const SynthTask & 
     if (!task.needs_source && !req.audio_codes.empty() && !ops_codes_given(req.audio_codes)) {
         return kAceRefusalCodesEmpty;
     }
+    // A region the task always runs whose own end is at or before its
+    // start: empty by the request alone, so refused before any job or
+    // source, as prepare_region refuses it after (cadenza-audio #1193). An
+    // end of -1 reads against the source, so is the run's to say; a lego's
+    // inverted bounds ask no region (lego_asks_region) and run whole.
+    if (task.splices == SynthSplice::always && req.repainting_end >= 0.0f &&
+        req.repainting_end <= req.repainting_start) {
+        return kAceRefusalRegionEmpty;
+    }
+    // Codes that set a run past its most, whatever else it asks: a run of
+    // no source is as long as its longest codes (ops_resolve_T), so the
+    // request with them is refused by itself (#1193). Unrounded to the
+    // patch, which the loaded model alone knows: the run's own check holds
+    // a length its patch rounds past.
+    if (!task.needs_source && frames_past_run_most(ops_codes_frames(req.audio_codes))) {
+        return kAceRefusalLengthTooLong;
+    }
     return nullptr;
 }
 
@@ -1098,6 +1115,14 @@ bool ace_synth_batch_refused(const AceRequest * reqs, int batch_n, AceSynthBatch
         if (const char * reason = shared_field_differs(reqs[0], reqs[i], task, field)) {
             return refuse(i, reason, field);
         }
+    }
+    // A run of no source and no codes is as long as its first request's
+    // duration (ops_resolve_T): one past a run's most is the batch's,
+    // refused before any job, as the run refuses it (#1193). Unrounded to
+    // the patch, as the codes' above.
+    if (!task.needs_source && !ops_codes_given(reqs[0].audio_codes) &&
+        frames_past_run_most(sec_latent_frame(ops_request_duration(reqs[0])))) {
+        return refuse(-1, kAceRefusalLengthTooLong);
     }
     return false;
 }
@@ -1308,7 +1333,7 @@ static AceSynthJob * run_task(AceSynth *             ctx,
     // asked for first, over what the op that stopped for it said; then the
     // op's own; else a failure no op named.
     if (rc != 0 && s.refusal) {
-        refused = { -1, s.refusal };
+        refused = { s.refusal_request, s.refusal };
     } else if (rc != 0) {
         if (seen.cancelled) {
             refused.failure = AceSynthFailure::cancelled;

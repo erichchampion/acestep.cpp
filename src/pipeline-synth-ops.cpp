@@ -123,6 +123,14 @@ template <typename T> static std::vector<T> parse_csv(const std::string & s) {
     return out;
 }
 
+float ops_request_duration(const AceRequest & r) {
+    return r.duration > 0 ? r.duration : ACE_DEFAULT_DURATION_SEC;
+}
+
+long long ops_codes_frames(const std::string & codes) {
+    return (long long) parse_csv<int>(codes).size() * ACE_LATENT_FRAMES_PER_CODE;
+}
+
 bool ops_codes_given(const std::string & codes) {
     // The first code is enough: parse_csv's scan, stopped at it.
     const char * first = codes.data();
@@ -288,7 +296,7 @@ int ops_fsq_roundtrip(const AceSynth * ctx, SynthState & s) {
 
 int ops_resolve_params(const AceSynth * ctx, const AceRequest * reqs, int batch_n, SynthState & s) {
     // Extract shared params from first request
-    s.duration = s.rr.duration > 0 ? s.rr.duration : 30.0f;
+    s.duration = ops_request_duration(s.rr);
 
     // Resolve DiT sampling params: 0 = auto-detect from model type.
     // Turbo: 8 steps, guidance=1.0, s.shift=3.0
@@ -324,13 +332,15 @@ int ops_resolve_params(const AceSynth * ctx, const AceRequest * reqs, int batch_
     // set (drives s.T) and whether any batch item carries codes at all.
     // Shorter code sets are padded with silence, longer ones are never truncated.
     s.per_codes.assign(batch_n, {});
-    s.max_codes_len = 0;
-    s.have_codes    = false;
+    s.max_codes_len     = 0;
+    s.max_codes_request = -1;
+    s.have_codes        = false;
     for (int b = 0; b < batch_n; b++) {
         s.per_codes[b] = parse_csv<int>(reqs[b].audio_codes);
         int sz         = (int) s.per_codes[b].size();
         if (sz > s.max_codes_len) {
-            s.max_codes_len = sz;
+            s.max_codes_len     = sz;
+            s.max_codes_request = b;
         }
         if (sz > 0) {
             s.have_codes = true;
@@ -375,7 +385,7 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
         // s.duration in metas must match actual source length, not JSON default
         s.duration = (float) s.T_cover / ACE_LATENT_FPS;
     } else if (s.have_codes) {
-        s.T = s.max_codes_len * 5;
+        s.T = s.max_codes_len * ACE_LATENT_FRAMES_PER_CODE;
     } else if (s.use_source_context) {
         // source context requested but neither cover_latents nor codes available.
         // duration fallthrough would produce a meaningless T for source tasks.
@@ -395,7 +405,8 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
     if (frames_past_run_most(s.T)) {
         fprintf(stderr, "[Resolve-T] ERROR: T=%d exceeds silence_latent max %d, skipping\n", s.T,
                 ACE_MAX_LATENT_FRAMES);
-        s.refusal = kAceRefusalLengthTooLong;
+        // Named by the take whose codes set it, if codes did (#1193).
+        synth_refuse(s, kAceRefusalLengthTooLong, s.have_codes ? s.max_codes_request : -1);
         return -1;
     }
 
@@ -735,7 +746,7 @@ int ops_build_context(const AceSynth * ctx, const AceRequest * reqs, int batch_n
         // this is a backstop, uncounted, should a run reach here another way.
         if (s.repaint_t1 <= s.repaint_t0) {
             fprintf(stderr, "[Build-Context] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
-            s.refusal = kAceRefusalRegionNoFrame;
+            synth_refuse(s, kAceRefusalRegionNoFrame);
             return -1;
         }
     }
