@@ -123,6 +123,12 @@ template <typename T> static std::vector<T> parse_csv(const std::string & s) {
     return out;
 }
 
+static std::atomic<int> g_test_run_length_most{ 0 };
+
+void ace_test_set_run_length_most(int frames) {
+    g_test_run_length_most.store(frames);
+}
+
 float ops_request_duration(const AceRequest & r) {
     return r.duration > 0 ? r.duration : ACE_DEFAULT_DURATION_SEC;
 }
@@ -402,11 +408,14 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
     fprintf(stderr, "[Resolve-T] seed=%lld, steps=%d, guidance=%.1f, shift=%.1f, duration=%.1fs\n",
             (long long) s.rr.seed, s.num_steps, s.guidance_scale, s.shift, s.duration);
 
-    if (frames_past_run_most(s.T)) {
+    const int test_most = g_test_run_length_most.load();
+    if (frames_past_run_most(s.T) || (test_most > 0 && s.T > test_most)) {
         fprintf(stderr, "[Resolve-T] ERROR: T=%d exceeds silence_latent max %d, skipping\n", s.T,
                 ACE_MAX_LATENT_FRAMES);
-        // Named by the take whose codes set it, if codes did (#1193).
-        synth_refuse(s, kAceRefusalLengthTooLong, s.have_codes ? s.max_codes_request : -1);
+        // Named by the take whose codes set it, if codes did -- not a source,
+        // whose length is the batch's (#1193).
+        const bool by_codes = !(s.use_source_context && s.have_cover) && s.have_codes;
+        synth_refuse(s, kAceRefusalLengthTooLong, by_codes ? s.max_codes_request : -1);
         return -1;
     }
 
@@ -746,7 +755,7 @@ int ops_build_context(const AceSynth * ctx, const AceRequest * reqs, int batch_n
         // this is a backstop, uncounted, should a run reach here another way.
         if (s.repaint_t1 <= s.repaint_t0) {
             fprintf(stderr, "[Build-Context] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
-            synth_refuse(s, kAceRefusalRegionNoFrame);
+            synth_refuse(s, kAceRefusalRegionNoFrame, 0);
             return -1;
         }
     }

@@ -2288,6 +2288,33 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
             ace_synth_job_free(job);
         }
     }
+    // The run's own length refusal, which the batch rule keeps every request
+    // from today, names the take whose codes set the length: held to a test
+    // most below a run's real one, two takes of 4 and 8 codes (20 and 40
+    // frames) against 30 are refused by the second, the longest (#1193).
+    {
+        AceRequest two[2];
+        for (AceRequest & r : two) {
+            request_init(&r);
+            r.caption   = "a short test";
+            r.seed      = 1;
+            r.task_type = "text2music";
+        }
+        two[0].audio_codes = "1,1,1,1";
+        two[1].audio_codes = "1,1,1,1,1,1,1,1";
+        ace_test_set_run_length_most(30);
+        AceSynthBatchRefusal why;
+        AceSynthJob * job = ace_synth_job_run_dit(synth, two, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2, {}, nullptr, &why);
+        ace_test_set_run_length_most(0);
+        if (job || why.request != 1 || !why.reason || strcmp(why.reason, kAceRefusalLengthTooLong)) {
+            fprintf(stderr, "[Test] FAIL: a length its codes set was not named by their take (%d: %s)\n",
+                    why.request, why.reason ? why.reason : "no reason");
+            rc = 1;
+        }
+        if (job) {
+            ace_synth_job_free(job);
+        }
+    }
     // Nor a call of no request: refused for its arguments, said as that.
     {
         AceRequest           r;
@@ -2487,7 +2514,7 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
             const int       before = ace_test_region_empty();
             if (!run(c.task, source.data(), NULL, empty, true, 0, nullptr, c.rs, c.re) ||
                 ace_test_region_empty() != before + 1 || !empty.src_latents.empty() || !last_refusal.reason ||
-                strcmp(last_refusal.reason, kAceRefusalRegionEmpty)) {
+                strcmp(last_refusal.reason, kAceRefusalRegionEmpty) || last_refusal.request != 0) {
                 fprintf(stderr, "[Test] FAIL: the %s from %.1f s to %.1f s was not refused before its encode\n", c.task,
                         c.rs, c.re);
                 rc = 1;

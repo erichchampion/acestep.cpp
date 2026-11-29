@@ -231,7 +231,9 @@ static bool refuse_empty_region(SynthState & s, float end, float start) {
         return false;
     }
     g_test_region_empty.fetch_add(1);
-    synth_refuse(s, kAceRefusalRegionEmpty);
+    // Named by the request the region is read from, its first (prepare_region
+    // reads reqs[0]), as the batch rule names an inverted one (#1193).
+    synth_refuse(s, kAceRefusalRegionEmpty, 0);
     fprintf(stderr, "[Region] ERROR: end (%.1f) <= start (%.1f)\n", end, start);
     return true;
 }
@@ -284,7 +286,7 @@ static bool refuse_region(const AceSynth * ctx, const AceRequest & r, SynthState
         region_frames_in(s.rs, s.re, (int) T, t0, t1);
         if (t1 <= t0) {
             g_test_region_no_frame.fetch_add(1);
-            synth_refuse(s, kAceRefusalRegionNoFrame);
+            synth_refuse(s, kAceRefusalRegionNoFrame, 0);
             fprintf(stderr, "[Region] ERROR: the region %.3fs..%.3fs covers no latent frame\n", s.rs, s.re);
             return true;
         }

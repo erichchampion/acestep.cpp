@@ -80,7 +80,9 @@ inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
 // embedder compares against rather than match by text (cadenza-audio #1185,
 // #1198), kAceRefusal<Name>, all from this one list -- so kAceRefusals, every
 // reason, can't miss one the engine adds (#1198). In order:
-// - the batch rule's (ace_synth_batch_refused), BatchEmpty to DiffersIn;
+// - the batch rule's (ace_synth_batch_refused), BatchEmpty to DiffersIn, and
+//   of the run's below, a region its request inverts and a length its
+//   duration or codes set past the most (cadenza-audio #1193);
 // - a task that works from a source, given none (ace_synth_inputs_refused,
 //   and the run's own check);
 // - a run handed no synth, no requests or more than it takes
@@ -474,6 +476,12 @@ int ace_test_source_ignores();
 // run -- so a test can tell that refusal from ops_resolve_T's, which comes
 // after the encode (cadenza-audio #1139, #1144).
 int ace_test_source_too_long();
+
+// Tests only: a most in frames ops_resolve_T alone holds a run's length to,
+// below a run's real most (0, the default, for none) -- so a test reaches the
+// run's own length refusal, which the batch rule keeps any request from
+// today, and its naming of the take whose codes set it (cadenza-audio #1193).
+void ace_test_set_run_length_most(int frames);
 
 // Tests only: how many runs have been refused for a region that ends at or
 // before its start -- by the check before its pad and its source's encode, or
