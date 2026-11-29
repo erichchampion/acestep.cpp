@@ -53,9 +53,14 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s);
 // whole -- its crop is itself -- as is an empty one: false, `out` untouched.
 bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float> & out);
 
-// Upstream's segment: 10 s, in samples and in latent frames.
+// Upstream's segment: 10 s, in samples and in latent frames; a reference
+// reads three of them, one from each third -- what the encode reads of any
+// reference, cropped or repeated to it, and what cadenza-audio's memory plan
+// charges for one (cadenza-audio #1173).
 inline constexpr int ACE_TIMBRE_SEGMENT_SAMPLES = 10 * ACE_SAMPLE_RATE;
 inline constexpr int ACE_TIMBRE_SEGMENT_FRAMES  = ACE_TIMBRE_SEGMENT_SAMPLES / ACE_LATENT_HOP;
+inline constexpr int ACE_TIMBRE_SEGMENTS        = 3;
+inline constexpr int ACE_TIMBRE_READ_SAMPLES    = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_SAMPLES;
 
 // Encode timbre from the reference: its latents when given, else its audio
 // via VAE, else silence, either cropped by timbre_crop first. Sets

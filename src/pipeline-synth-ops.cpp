@@ -402,6 +402,10 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
     return 0;
 }
 
+// Written for upstream's three thirds: a count of segments other than three
+// would need its starts below too.
+static_assert(ACE_TIMBRE_SEGMENTS == 3, "timbre_crop reads one segment from each third");
+
 bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float> & out) {
     // Exactly three segments long is read whole: its crop is itself.
     if (!in || n <= 0 || width <= 0 || seg <= 0 || n == 3 * seg) {
@@ -463,7 +467,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
         int                len   = ref.len;
         if (timbre_crop(ref.audio, ref.len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, cropped)) {
             audio = cropped.data();
-            len   = 3 * ACE_TIMBRE_SEGMENT_SAMPLES;
+            len   = ACE_TIMBRE_READ_SAMPLES;
             fprintf(stderr, "[Encode-Timbre] ref_audio: %.1fs, %s to %.1fs\n", samples_sec(ref.len),
                     ref.len < len ? "repeated" : "cropped", samples_sec(len));
         }
