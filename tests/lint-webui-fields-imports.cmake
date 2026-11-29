@@ -48,6 +48,9 @@ function(value_imports text with_strings out)
     # a statement ends at its `;`, or where the next import or export starts
     # a line
     string(REGEX REPLACE "\n([ \t]*(import([ \t{*]|@str@|$)|export[^A-Za-z0-9_$.:=,)]))" "@semi@\n\\1" text "${text}")
+    # ...or where one follows a block's `}` on its line, with no `;` between
+    # (cadenza-audio #1344)
+    string(REGEX REPLACE "}([ \t]*(import([ \t{*]|@str@)|export[ \t{*]))" "}@semi@\\1" text "${text}")
     string(REPLACE "@semi@" ";" statements "${text}")
     foreach(statement IN LISTS statements)
         string(STRIP "${statement}" statement)
@@ -152,7 +155,9 @@ export const y = 1;
 const K = {
 	import: 1,
 	b: 2
-};]=])
+};
+----
+function f() {} export const z = 1;]=])
 set(bad_text [=[import{ x } from './y.js';
 ----
 export { x } from './y.js';
@@ -207,7 +212,11 @@ const re = /`/;
 export { x } from './y.js';
 const t = `a`;
 ----
-const t = `${await import('./x.js')}`;]=])
+const t = `${await import('./x.js')}`;
+----
+function f() {} import { x } from './y.js';
+----
+function g() {} export { y } from './y.js';]=])
 # The samples, one string each kind, `----` lines between them: their
 # semicolons made markers before they are split, as CMake lists split there.
 foreach(kind good bad)
@@ -219,8 +228,8 @@ endforeach()
 # every sample split apart as written: a semicolon unmarked would split one
 list(LENGTH good_samples n_good)
 list(LENGTH bad_samples n_bad)
-if(NOT n_good EQUAL 18 OR NOT n_bad EQUAL 21)
-    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 18 and 21")
+if(NOT n_good EQUAL 19 OR NOT n_bad EQUAL 23)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 19 and 23")
 endif()
 foreach(kind good bad)
     foreach(sample IN LISTS ${kind}_samples)

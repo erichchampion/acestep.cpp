@@ -16,7 +16,16 @@
 		vaeDecode,
 		cancelJob
 	} from '../lib/api.js';
-	import { putSong, getAllSongs, saveJob, loadJob, loadJobId, clearJob } from '../lib/db.js';
+	import {
+		putSong,
+		getAllSongs,
+		saveJob,
+		loadJob,
+		loadJobId,
+		clearJob,
+		saveLmJob,
+		loadLmJob
+	} from '../lib/db.js';
 	import {
 		TASK_LABELS,
 		SINGLE_TRACK_TASKS,
@@ -185,15 +194,22 @@
 
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
-		// LM job
-		const lmId = loadJobId('lm');
-		if (lmId) {
+		// a scan's understand or VAE job, which a reload can't route back to
+		// its card: cleared, as before, but under keys of their own, so the
+		// LM resume below never reads one as its own (#1344)
+		clearJob('understand');
+		clearJob('vae');
+		// LM job, its results recorded with the model it was sent with
+		const lmJob = loadLmJob();
+		if (lmJob) {
+			const lmId = lmJob.id;
+			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
 			busyLm = true;
 			pollJob(lmId)
 				.then(() => jobResultJson(lmId))
 				.then((results) => {
 					clearJob('lm');
-					app.pendingRequests = results.map((r) => composedOf(r, app.request));
+					app.pendingRequests = results.map((r) => composedOf(r, asked));
 					app.pendingIndex = 0;
 					if (results.length > 0) {
 						setRequest(withCurrentSettings(results[0], app.request));
@@ -436,7 +452,7 @@
 			const req = buildRequest();
 			req.audio_codes = '';
 			const jobId = await fn(req);
-			saveJob('lm', jobId);
+			saveLmJob({ id: jobId, lm_model: req.lm_model });
 			await pollJob(jobId);
 			const results = await jobResultJson(jobId);
 			clearJob('lm');

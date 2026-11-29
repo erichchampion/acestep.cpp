@@ -102,3 +102,28 @@ export function loadJobId(key: string): string | null {
 export function clearJob(key: string) {
 	localStorage.removeItem('ace-job-' + key);
 }
+
+// an LM job as it is saved: its id and the LM model it was sent with, for a
+// resume after a reload to record -- the form may have moved on, and the
+// result's echo may name none (cadenza-audio #1344)
+export interface LmJob {
+	id: string;
+	lm_model?: string;
+}
+
+export function saveLmJob(job: LmJob) {
+	localStorage.setItem('ace-job-lm', JSON.stringify(job));
+}
+
+// the saved LM job, an older page's bare id read as one with no model
+export function loadLmJob(): LmJob | null {
+	const raw = localStorage.getItem('ace-job-lm');
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw);
+		if (parsed && typeof parsed.id === 'string') return parsed;
+	} catch {
+		// a bare id
+	}
+	return { id: raw };
+}

@@ -201,10 +201,10 @@
 				app.request.lm_model as string,
 				app.request.synth_model as string
 			);
-			saveJob('lm', jobId);
+			saveJob('understand', jobId);
 			await pollJob(jobId);
 			const { requests, latents } = await jobResultUnderstand(jobId);
-			clearJob('lm');
+			clearJob('understand');
 			if (song.id != null) {
 				const useNewRequest = requests.length > 0 && !song.request.caption;
 				// the understood content, with the card's own settings, not the
@@ -278,10 +278,10 @@
 		scanning = true;
 		try {
 			const jobId = await vaeEncode(song.audio, app.request);
-			saveJob('lm', jobId);
+			saveJob('vae', jobId);
 			await pollJob(jobId);
 			const latents = await jobResultLatents(jobId);
-			clearJob('lm');
+			clearJob('vae');
 			song.latents = latents;
 			await putSong($state.snapshot(song));
 		} catch (e: unknown) {
