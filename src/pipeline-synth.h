@@ -63,7 +63,9 @@ AceSynth * ace_synth_load(ModelStore * store, const AceSynthParams * params);
 // (ace_synth_batch_takes_refused, cadenza-audio #1182).
 // cadenza-audio's shim holds its request cap to it (cadenza-audio #1165).
 // A macro as well, so the refusals below that name it are built from it
-// (cadenza-audio #1198).
+// (cadenza-audio #1198): a plain integer literal, as it is written into them
+// as text -- a (9) or a 9u would read so there. ACE_REFUSAL_STR stays
+// defined, as ACE_REFUSALS does, which expands it.
 #define ACE_SYNTH_MAX_TAKES 9
 inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
 #define ACE_REFUSAL_STR2(x) #x
