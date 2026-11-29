@@ -126,15 +126,49 @@ export function clearSection(r: AceRequest, section: FieldSection): void {
 	}
 }
 
-// merge content from incoming with settings from current.
-// content and metadata come from incoming, everything else from current.
-export function withCurrentSettings(incoming: AceRequest, current: AceRequest): AceRequest {
-	const out = { ...incoming };
+// the sections a pending request is: its content and metadata, what the LM
+// or an understand gives per variation. Its settings are the form's.
+export const CONTENT_SECTIONS: readonly FieldSection[] = ['content', 'metadata'];
+
+// a request as a pending one is kept: its content and metadata alone, no
+// setting the LM echoed into it -- stripped as it is stored, so no reader
+// has to scrub it (cadenza-audio #1182)
+export function contentOf(r: AceRequest): AceRequest {
+	const out: AceRequest = { caption: String(r.caption ?? '') };
 	for (const f of FIELDS) {
-		if (f.section === 'content' || f.section === 'metadata') continue;
-		set(out, f.key, get(current, f.key));
+		if (!CONTENT_SECTIONS.includes(f.section)) continue;
+		const v = get(r, f.key);
+		if (v !== undefined) set(out, f.key, v);
 	}
 	return out;
+}
+
+// the one section rule: r, with every field of `sections` taken from
+// `from` and none kept from r -- a field `from` leaves unset is unset
+function withSections(
+	r: AceRequest,
+	from: Partial<AceRequest>,
+	sections: readonly FieldSection[]
+): AceRequest {
+	const out = { ...r } as Rec;
+	for (const f of FIELDS) {
+		if (!sections.includes(f.section)) continue;
+		delete out[f.key];
+		const v = get(from, f.key);
+		if (v !== undefined) out[f.key] = v;
+	}
+	return out as unknown as AceRequest;
+}
+
+// the form's settings: every section but a pending request's
+const SETTINGS_SECTIONS: readonly FieldSection[] = [
+	...new Set(FIELDS.map((f) => f.section).filter((s) => !CONTENT_SECTIONS.includes(s)))
+];
+
+// a pending request loaded into the form: its content and metadata, and
+// every setting the form's -- the one section rule (cadenza-audio #1182)
+export function withCurrentSettings(incoming: AceRequest, current: AceRequest): AceRequest {
+	return withSections(incoming, current, SETTINGS_SECTIONS);
 }
 
 // the sections a /synth batch shares: the form's, for every request.
@@ -145,12 +179,18 @@ export const SYNTH_SECTIONS: readonly FieldSection[] = ['flow', 'advanced', 'too
 // from r. A field cleared in the form is gone from every request, not left
 // as the copy the LM echoed into r (cadenza-audio #1164).
 function batchRequest(r: AceRequest, shared: Partial<AceRequest>): AceRequest {
-	const out = { ...r } as Rec;
-	const drop = new Set(SYNTH_SECTIONS);
-	for (const f of FIELDS) {
-		if (drop.has(f.section)) delete out[f.key];
-	}
-	return { ...out, ...shared } as AceRequest;
+	return withSections(r, shared, SYNTH_SECTIONS);
+}
+
+// the adapter a request may keep: one the server lists, or any before a
+// /props has said which it has (`adapters` undefined) -- dropped then, it
+// was lost unsaid; the server says an adapter it lacks (cadenza-audio #1182)
+export function keptAdapter(
+	adapter: string | undefined,
+	adapters: readonly string[] | undefined
+): string | undefined {
+	if (!adapter) return undefined;
+	return adapters == null || adapters.includes(adapter) ? adapter : undefined;
 }
 
 // a request's audio codes as the webui sends them: the white space a paste
@@ -421,7 +461,7 @@ export function batchMax(maxTakes: number | undefined, compositions: number): nu
 export function buildSynthBatch(
 	pending: AceRequest[],
 	form: AceRequest,
-	adapters: readonly string[],
+	adapters: readonly string[] | undefined,
 	seed: () => number,
 	tasks: readonly AceTaskInfo[] | undefined,
 	maxTakes: number | undefined
@@ -436,7 +476,8 @@ export function buildSynthBatch(
 	// seed and synth_batch_size are per request, set below
 	delete shared.seed;
 	delete shared.synth_batch_size;
-	if (shared.adapter && !adapters.includes(String(shared.adapter))) delete shared.adapter;
+	if (!keptAdapter(shared.adapter ? String(shared.adapter) : undefined, adapters))
+		delete shared.adapter;
 
 	// the server's rules, as it reads codes: given when not empty, and then
 	// holding one (holdsCode)

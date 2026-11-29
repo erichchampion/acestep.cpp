@@ -35,6 +35,8 @@
 		buildSparse,
 		clearSection,
 		withCurrentSettings,
+		contentOf,
+		keptAdapter,
 		buildSynthBatch,
 		codesOf,
 		NO_TAKES_CAP,
@@ -57,9 +59,17 @@
 	let d = $derived(app.props?.default);
 	let ditModels = $derived(app.props?.models.dit ?? []);
 	let lmModels = $derived(app.props?.models.lm ?? []);
-	let adapterList = $derived(app.props?.adapters ?? []);
+	// the adapters the last /props said, kept through a poll that fails;
+	// undefined until one loads, and then none is dropped as unknown (#1182)
+	let knownAdapters = $state<string[] | undefined>(undefined);
+	$effect(() => {
+		if (app.props) knownAdapters = app.props.adapters ?? [];
+	});
+	let adapterList = $derived(knownAdapters ?? []);
 	let adapterStale = $derived(
-		!!app.request.adapter && !adapterList.includes(String(app.request.adapter))
+		!!app.request.adapter &&
+			knownAdapters != null &&
+			!keptAdapter(String(app.request.adapter), knownAdapters)
 	);
 	let vaeList = $derived(app.props?.models.vae ?? []);
 	let taskType = $derived(app.request.task_type || d?.task_type || '');
@@ -178,10 +188,10 @@
 				.then(() => jobResultJson(lmId))
 				.then((results) => {
 					clearJob('lm');
-					app.pendingRequests = results;
+					app.pendingRequests = results.map(contentOf);
 					app.pendingIndex = 0;
 					if (results.length > 0) {
-						setRequest(results[0]);
+						setRequest(withCurrentSettings(results[0], app.request));
 					}
 				})
 				.catch(() => {
@@ -384,14 +394,14 @@
 	// bind:value guarantees app.request always matches the DOM.
 	function buildRequest(): AceRequest {
 		const out = buildSparse(app.request);
-		if (out.adapter && !adapterList.includes(String(out.adapter))) delete out.adapter;
+		if (out.adapter && !keptAdapter(String(out.adapter), knownAdapters)) delete out.adapter;
 		return out;
 	}
 
 	// save current form edits back into pendingRequests[pendingIndex]
 	function savePending() {
 		if (app.pendingRequests.length > 0 && app.pendingIndex < app.pendingRequests.length) {
-			app.pendingRequests[app.pendingIndex] = buildRequest();
+			app.pendingRequests[app.pendingIndex] = contentOf(buildRequest());
 		}
 	}
 
@@ -423,7 +433,7 @@
 			const results = await jobResultJson(jobId);
 			clearJob('lm');
 			if (results.length > 0) {
-				app.pendingRequests = results;
+				app.pendingRequests = results.map(contentOf);
 				app.pendingIndex = 0;
 				setRequest(withCurrentSettings(results[0], app.request));
 			}
@@ -476,7 +486,7 @@
 			const batch = buildSynthBatch(
 				reqs,
 				app.request,
-				adapterList,
+				knownAdapters,
 				() => Math.floor(Math.random() * 0x100000000),
 				knownTasks,
 				maxTakes

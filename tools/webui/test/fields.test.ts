@@ -12,6 +12,9 @@
 
 import {
 	asSent,
+	contentOf,
+	keptAdapter,
+	withCurrentSettings,
 	batchMax,
 	noTakesCapWords,
 	takesCapOf,
@@ -53,11 +56,11 @@ function built(b: SynthBatch | string): SynthBatch {
 const batchOf = (
 	p: AceRequest[],
 	f: AceRequest,
-	a: readonly string[],
+	a: readonly string[] | undefined,
 	s: () => number,
 	t?: readonly AceTaskInfo[],
 	cap: number | undefined = 9
-) => buildSynthBatch(p, f, a, s, t, cap);
+) => buildSynthBatch(p, f, a as readonly string[] | undefined, s, t, cap);
 let next = 100;
 const seed = () => (next += 1000);
 
@@ -578,6 +581,72 @@ expect(
 		fractional.expanded.map((r) => r.seed).join() === '5,6,5,6',
 	fractional
 );
+
+// two objects with the same fields and values, in any order
+const sameFields = (a: object, b: object) =>
+	JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+// A pending request is kept as its content and metadata alone (#1182): the
+// LM's echo of a setting is stripped as it is stored, and loading it takes
+// every setting from the form -- one section rule for both.
+{
+	const echo = {
+		caption: 'neon',
+		lyrics: '[verse]',
+		bpm: 120,
+		lm_seed: 7,
+		audio_codes: '1,2',
+		inference_steps: 8,
+		lm_temperature: 0.9,
+		adapter: 'old',
+		task_type: 'cover',
+		synth_batch_size: 3
+	} as AceRequest;
+	const kept = contentOf(echo);
+	expect(
+		'a pending request keeps its content and metadata',
+		sameFields(kept, {
+			caption: 'neon',
+			lyrics: '[verse]',
+			bpm: 120,
+			lm_seed: 7,
+			audio_codes: '1,2'
+		}),
+		kept
+	);
+	const formNow = {
+		caption: 'x',
+		lm_temperature: 0.5,
+		task_type: 'text2music',
+		solver: 'euler'
+	} as AceRequest;
+	const loaded = withCurrentSettings(kept, formNow);
+	expect(
+		"loaded, its settings are the form's",
+		loaded.lm_temperature === 0.5 && loaded.solver === 'euler',
+		loaded
+	);
+	expect('loaded, its content its own', loaded.caption === 'neon' && loaded.bpm === 120, loaded);
+	expect(
+		'loaded from the raw echo, the same: no setting of the echo kept',
+		sameFields(withCurrentSettings(echo, formNow), loaded),
+		withCurrentSettings(echo, formNow)
+	);
+}
+
+// An adapter is dropped only once a /props has said the server lacks it;
+// before one loads, the server says it (#1182 item 10).
+expect('an adapter before /props is kept', keptAdapter('mine', undefined) === 'mine');
+expect('an adapter /props lists is kept', keptAdapter('mine', ['mine']) === 'mine');
+expect('an adapter /props does not list is dropped', keptAdapter('mine', ['other']) === undefined);
+expect('no adapter is none', keptAdapter(undefined, undefined) === undefined);
+{
+	const b = built(batchOf([{ caption: 'a' }], { caption: 'a', adapter: 'mine' }, undefined, seed));
+	expect(
+		"a batch before /props lists adapters keeps the form's",
+		b.toSend[0].adapter === 'mine',
+		b.toSend[0]
+	);
+}
 
 if (failed) {
 	console.error(`${failed} failed`);

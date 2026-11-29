@@ -29,6 +29,8 @@
 		regionAfterDrag,
 		regionForNewSource,
 		regionDrawn,
+		contentOf,
+		withCurrentSettings,
 		frameRuleOf,
 		taskRow,
 		type FrameRule,
@@ -215,10 +217,12 @@
 				}
 			}
 			app.name = song.name;
+			// the understood content in the form, its settings the form's, and
+			// the pending requests that content alone (#1182)
 			if (requests.length > 0) {
-				setRequest(requests[0]);
+				setRequest(withCurrentSettings(requests[0], app.request));
 			}
-			app.pendingRequests = requests;
+			app.pendingRequests = requests.map(contentOf);
 			app.pendingIndex = 0;
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
