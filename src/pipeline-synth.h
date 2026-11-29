@@ -55,49 +55,6 @@ void ace_synth_default_params(AceSynthParams * p);
 // modules are acquired per op, never owned by the context. NULL on failure.
 AceSynth * ace_synth_load(ModelStore * store, const AceSynthParams * params);
 
-// The reasons the engine refuses a batch, each a constant a tool, a test or
-// an embedder can compare against rather than match by text (cadenza-audio
-// #1185, #1198). The batch rule's (ace_synth_batch_refused), in its order:
-inline constexpr const char * kAceRefusalBatchEmpty  = "a batch holds one request at least";
-inline constexpr const char * kAceRefusalUnknownTask = "unknown task_type";
-inline constexpr const char * kAceRefusalMixedTasks  = "requests mix tasks: a batch runs as its first request's task";
-inline constexpr const char * kAceRefusalCaptionRequired = "caption is required";
-inline constexpr const char * kAceRefusalRegionNonfinite = "a region bound is not a finite number";
-inline constexpr const char * kAceRefusalCodesEmpty      = "audio_codes holds no code";
-// A setting the batch shares asked differently: the reason begins with this
-// and names the setting, which the refusal's `field` holds too. A macro as
-// well, so the rule can paste each setting's name onto it.
-#define ACE_REFUSAL_DIFFERS_IN "requests differ in "
-inline constexpr const char * kAceRefusalDiffersIn = ACE_REFUSAL_DIFFERS_IN;
-
-// A task that works from a source, given none (ace_synth_inputs_refused, and
-// the run's own check).
-inline constexpr const char * kAceRefusalSourceRequired =
-    "the task requires source audio or latents, and none was given";
-
-// A run handed no synth, no requests or more than it takes
-// (ace_synth_job_run_dit): the caller's fault, not a request's -- a NULL
-// synth says it too. It names the cap, kAceSynthMaxTakes, below.
-inline constexpr const char * kAceRefusalRunBatch = "a run takes a synth and 1..9 requests";
-
-// A batch whose requests ask more takes, their synth_batch_size summed, than
-// a run makes (ace_synth_batch_takes_refused): refused by ace-server, so a
-// client is told rather than have the takes past the cap dropped
-// (cadenza-audio #1182). It names the cap, kAceSynthMaxTakes, below.
-inline constexpr const char * kAceRefusalTooManyTakes =
-    "a batch makes 9 takes at most, its requests' synth_batch_size summed";
-
-// The reasons a run refuses its request partway, handed out through
-// ace_synth_job_run_dit's `refused` (cadenza-audio #1193).
-inline constexpr const char * kAceRefusalRegionEmpty   = "the region ends at or before its start";
-inline constexpr const char * kAceRefusalRegionNoFrame = "the region covers no latent frame";
-inline constexpr const char * kAceRefusalSourceTooLong =
-    "the source, with its pads if any, is past a run's most frames";
-// The run's length -- its duration, its audio codes or its source, whichever
-// sets it -- past a run's most frames.
-inline constexpr const char * kAceRefusalLengthTooLong =
-    "the run's length (its duration, codes or source) is past a run's most frames";
-
 // The most takes the DiT runs in one batch: a run (ace_synth_job_run_dit)
 // takes 1 to this many requests, one take each -- it never reads
 // synth_batch_size. The tools expand each request to its synth_batch_size
@@ -105,8 +62,63 @@ inline constexpr const char * kAceRefusalLengthTooLong =
 // says which requests it drops; ace-server refuses a batch past it
 // (ace_synth_batch_takes_refused, cadenza-audio #1182).
 // cadenza-audio's shim holds its request cap to it (cadenza-audio #1165).
-inline constexpr int kAceSynthMaxTakes = 9;
-static_assert(kAceSynthMaxTakes == 9, "kAceRefusalRunBatch and kAceRefusalTooManyTakes say the cap");
+// A macro as well, so the refusals below that name it are built from it
+// (cadenza-audio #1198).
+#define ACE_SYNTH_MAX_TAKES 9
+inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
+#define ACE_REFUSAL_STR2(x) #x
+#define ACE_REFUSAL_STR(x)  ACE_REFUSAL_STR2(x)
+
+// A setting the batch shares asked differently: the reason begins with this
+// and names the setting, which the refusal's `field` holds too. A macro as
+// well, so the rule can paste each setting's name onto it.
+#define ACE_REFUSAL_DIFFERS_IN "requests differ in "
+
+// The reasons the engine refuses, each a constant a tool, a test or an
+// embedder compares against rather than match by text (cadenza-audio #1185,
+// #1198), kAceRefusal<Name>, all from this one list -- so kAceRefusals, every
+// reason, can't miss one the engine adds (#1198). In order:
+// - the batch rule's (ace_synth_batch_refused), BatchEmpty to DiffersIn;
+// - a task that works from a source, given none (ace_synth_inputs_refused,
+//   and the run's own check);
+// - a run handed no synth, no requests or more than it takes
+//   (ace_synth_job_run_dit): the caller's fault, not a request's -- a NULL
+//   synth says it too;
+// - a batch whose requests ask more takes, their synth_batch_size summed,
+//   than a run makes (ace_synth_batch_takes_refused): refused by ace-server,
+//   so a client is told rather than have the takes past the cap dropped
+//   (cadenza-audio #1182);
+// - the reasons a run refuses its request partway, handed out through
+//   ace_synth_job_run_dit's `refused` (cadenza-audio #1193), the last the
+//   run's length -- its duration, its audio codes or its source, whichever
+//   sets it -- past a run's most frames.
+#define ACE_REFUSALS(X)                                                                                              \
+    X(BatchEmpty, "a batch holds one request at least")                                                              \
+    X(UnknownTask, "unknown task_type")                                                                              \
+    X(MixedTasks, "requests mix tasks: a batch runs as its first request's task")                                    \
+    X(CaptionRequired, "caption is required")                                                                        \
+    X(RegionNonfinite, "a region bound is not a finite number")                                                      \
+    X(CodesEmpty, "audio_codes holds no code")                                                                       \
+    X(DiffersIn, ACE_REFUSAL_DIFFERS_IN)                                                                             \
+    X(SourceRequired, "the task requires source audio or latents, and none was given")                               \
+    X(RunBatch, "a run takes a synth and 1.." ACE_REFUSAL_STR(ACE_SYNTH_MAX_TAKES) " requests")                      \
+    X(TooManyTakes,                                                                                                  \
+      "a batch makes " ACE_REFUSAL_STR(ACE_SYNTH_MAX_TAKES) " takes at most, its requests' synth_batch_size summed") \
+    X(RegionEmpty, "the region ends at or before its start")                                                         \
+    X(RegionNoFrame, "the region covers no latent frame")                                                            \
+    X(SourceTooLong, "the source, with its pads if any, is past a run's most frames")                                \
+    X(LengthTooLong, "the run's length (its duration, codes or source) is past a run's most frames")
+
+#define ACE_REFUSAL_CONSTANT(name, text) inline constexpr const char * kAceRefusal##name = text;
+ACE_REFUSALS(ACE_REFUSAL_CONSTANT)
+#undef ACE_REFUSAL_CONSTANT
+
+// Every reason, in ACE_REFUSALS' order, and how many: for a caller that walks
+// them all, as cadenza-audio's shim does to hold its copies to them.
+#define ACE_REFUSAL_ENTRY(name, text) kAceRefusal##name,
+inline constexpr const char * kAceRefusals[] = { ACE_REFUSALS(ACE_REFUSAL_ENTRY) };
+#undef ACE_REFUSAL_ENTRY
+inline constexpr int kAceRefusalCount = (int) (sizeof(kAceRefusals) / sizeof(kAceRefusals[0]));
 
 // The takes a request's synth_batch_size asks for: the size, a size below 1
 // being one take. What a batch's `asked` sums, uncapped (cadenza-audio #1269).

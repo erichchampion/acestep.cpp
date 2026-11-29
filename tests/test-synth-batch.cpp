@@ -16,6 +16,7 @@
 
 #include <climits>
 #include <limits>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -183,6 +184,19 @@ int main() {
         CHECK(reqs.empty());
         CHECK(request_parse_json_array("{}", &reqs));
         CHECK(reqs.size() == 1);
+    }
+    // The reasons' one list (cadenza-audio #1198): each said, none twice, and
+    // the two that name the take cap built from it, word for word as before.
+    {
+        std::set<std::string> seen;
+        for (int i = 0; i < kAceRefusalCount; i++) {
+            CHECK(kAceRefusals[i] != nullptr && kAceRefusals[i][0] != '\0');
+            CHECK(seen.insert(kAceRefusals[i]).second);
+        }
+        CHECK(kAceRefusalCount == 14);
+        CHECK(std::string(kAceRefusalRunBatch) == "a run takes a synth and 1..9 requests");
+        CHECK(std::string(kAceRefusalTooManyTakes) ==
+              "a batch makes 9 takes at most, its requests' synth_batch_size summed");
     }
     return test_summary("test-synth-batch");
 }
