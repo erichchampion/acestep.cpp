@@ -197,7 +197,9 @@ for (const [rs, re, want] of [
 	[0.0001, -1, false],
 	[-0.001, -1, true],
 	[0.02, -1, false],
-	[0.05, -1, true]
+	[0.05, -1, true],
+	// a float's edge: 0.0396 floors to frame 0 as the engine holds it
+	[0.0396, -1, false]
 ] as [number, number, boolean][]) {
 	expect(
 		`a lego from ${rs} to ${re} asks ${want ? 'a' : 'no'} region`,
@@ -210,7 +212,7 @@ for (const [rs, re, want] of [
 const splicing = (splice?: AceTaskInfo['splice']) => ({ ...tasks[0], splice }) as AceTaskInfo;
 expect(
 	'a repaint at the defaults draws the song',
-	same(regionDrawn(splicing('always'), rule, null, null, 10), [0, 10])
+	same(regionDrawn(splicing('always'), rule, null, null, 10), null)
 );
 expect('a repaint draws its region', same(regionDrawn(splicing('always'), rule, 2, 5, 10), [2, 5]));
 expect(

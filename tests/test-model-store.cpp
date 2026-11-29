@@ -1072,7 +1072,10 @@ static int scenario_splice_rule() {
                  Case{ 0.0001f,  -1.0f, false },
                  Case{ -0.001f,  -1.0f, true  },
                  Case{ 0.02f,    -1.0f, false },
-                 Case{ 0.05f,    -1.0f, true  }
+                 Case{ 0.05f,    -1.0f, true  },
+                 // a float's edge: 0.0396 s, as the float holds it, floors
+                 // to frame 0 -- the webui's copy reads it so (#1334)
+                 Case{ 0.0396f,  -1.0f, false }
         }) {
             if (lego_asks_region(c.rs, c.re) != c.want) {
                 fprintf(stderr, "[Test] FAIL: a lego from %.4fs to %.1fs asks %s region, want %s\n", c.rs, c.re,

@@ -49,6 +49,18 @@
 
 	let isRef = $derived(app.refSongId === song.id);
 	let isSrc = $derived(app.srcSongId === song.id);
+	// the request's task's row, its blank task read as the form reads it:
+	// /props' default request's, then the engine's text2music (#1334)
+	let taskRowNow = $derived(
+		taskRow(
+			app.props?.tasks,
+			app.request.task_type || app.props?.default?.task_type || 'text2music'
+		)
+	);
+	// a region is drawn and dragged only for a task that reads one, once
+	// /props says which: a drag on another's would write bounds its run
+	// ignores, then vanish (#1334)
+	let regionAsked = $derived(isSrc && (taskRowNow?.reads_region ?? true));
 
 	// "(variant task)" suffix rebuilt from the request, used for the card
 	// title and download filenames. Song.name itself stays the base name.
@@ -118,11 +130,10 @@
 			// the region as the request's run splices it: a -1 end is the
 			// source's end, or for a start before the source its start
 			// (#1189); a bound left blank is the engine's default, 0 and -1;
-			// and a repaint always splices, a lego only when its bounds ask a
-			// region, any other task never (#1334)
+			// a repaint its region, a lego only when its bounds ask one, any
+			// other task none (#1334)
 			const length = dur > 0 ? dur : song.duration;
-			const row = taskRow(app.props?.tasks, app.request.task_type || 'text2music');
-			const shown = regionDrawn(row, frameRuleOf(app.props), rs, re, length);
+			const shown = regionDrawn(taskRowNow, frameRuleOf(app.props), rs, re, length);
 			[rangeStart, rangeEnd] = shown ?? [0, 0];
 		} else {
 			// a card no longer the source draws no region and loops in none,
@@ -364,7 +375,7 @@
 		bind:playing
 		bind:time
 		bind:dur
-		selectable={isSrc}
+		selectable={regionAsked}
 		bind:rangeStart
 		bind:rangeEnd
 		onrange={onRange}

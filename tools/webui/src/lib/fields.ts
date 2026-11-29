@@ -269,20 +269,24 @@ export function frameRuleOf(
 // reaches a frame -- one inside the first frame, or within the slack of 0,
 // is the whole song, which a lego runs unspliced (cadenza-audio #1334)
 export function legoAsksRegion(start: number, end: number, rule: FrameRule): boolean {
-	if (end >= 0) return end > start;
-	return start > 0
-		? Math.floor(start * rule.fps + rule.slack) > 0
-		: Math.ceil(-start * rule.fps - rule.slack) > 0;
+	// the bounds as the engine holds them, in a float: at a frame's edge the
+	// double and the float floor differently (0.0396 s)
+	const rs = Math.fround(start);
+	const re = Math.fround(end);
+	if (re >= 0) return re > rs;
+	return rs > 0
+		? Math.floor(rs * Math.fround(rule.fps) + rule.slack) > 0
+		: Math.ceil(-rs * Math.fround(rule.fps) - rule.slack) > 0;
 }
 
 // the region the source card draws for a request of the task `row` with
 // bounds `start` and `end` (null when left blank: the engine's 0 and -1), on
 // a source of `duration` seconds: the region as its run splices it
-// (cadenza-audio #1334). A task that never splices draws none, a repaint
-// always draws its region -- at the defaults the whole song, which it
-// repaints -- and a lego only when its bounds ask one. Before /props says
-// when the task splices, or for an older server's, as before: a bound given,
-// and not both at the defaults.
+// (cadenza-audio #1334). A task that never splices draws none; a repaint
+// its region, a lego only when its bounds ask one. Both bounds at the
+// defaults draw none for any task: a repaint of the whole song shown as a
+// range would take a press as its edge's and loop the song. Before /props
+// says when the task splices, or for an older server's, as before.
 export function regionDrawn(
 	row: AceTaskInfo | undefined,
 	rule: FrameRule | undefined,
@@ -292,13 +296,10 @@ export function regionDrawn(
 ): [number, number] | null {
 	const rs = start ?? 0;
 	const re = end ?? -1;
-	if (row?.splice === 'never') return null;
-	if (row?.splice === 'always') return regionOnSource(rs, re, duration);
-	if (row?.splice === 'asked_region' && rule) {
-		return legoAsksRegion(rs, re, rule) ? regionOnSource(rs, re, duration) : null;
-	}
 	const defaults = rs === 0 && re < 0;
-	return (start != null || end != null) && !defaults ? regionOnSource(rs, re, duration) : null;
+	if (row?.splice === 'never' || defaults) return null;
+	if (row?.splice === 'asked_region' && rule && !legoAsksRegion(rs, re, rule)) return null;
+	return start != null || end != null ? regionOnSource(rs, re, duration) : null;
 }
 
 // the edge a waveform drag moves: 'lo' the start alone, 'hi' the end alone,

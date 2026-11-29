@@ -126,7 +126,7 @@ props="$(curl -sS --max-time "$REQUEST_TIMEOUT_S" "$URL/props" | tr -d ' \n')" |
 for want in \
     '{"name":"text2music","needs_source":false,"needs_caption":true,"cover_knobs":false,"reads_region":false,"reads_track":false,"splices":false,"splice":"never"}' \
     '{"name":"lego","needs_source":true,"needs_caption":false,"cover_knobs":false,"reads_region":true,"reads_track":true,"splices":true,"splice":"asked_region"}' \
-    '"name":"repaint",' ; do
+    '{"name":"repaint","needs_source":true,"needs_caption":true,"cover_knobs":false,"reads_region":true,"reads_track":false,"splices":true,"splice":"always"}'; do
     case "$props" in *"$want"*) ;; *) fail "/props has no task row $want: $props" ;; esac
 done
 echo "ok: /props lists the task table's rows"
@@ -134,9 +134,8 @@ echo "ok: /props lists the task table's rows"
 case "$props" in *'"max_takes":9'*) ;; *) fail "/props has no cli.max_takes of 9: $props" ;; esac
 echo "ok: /props says the takes cap"
 # ...and when each task splices, with the frame rule's rate and slack, for a
-# client that draws a region as a run splices it (cadenza-audio #1334): a
-# repaint always, a lego when its bounds ask a region.
-case "$props" in *'"name":"repaint",'*'"splice":"always"'*) ;; *) fail "/props has no repaint that splices always: $props" ;; esac
+# client that draws a region as a run splices it (cadenza-audio #1334): the
+# rows above, a repaint's always and a lego's when its bounds ask a region.
 case "$props" in *'"latent_fps":25.0'*) ;; *) fail "/props has no cli.latent_fps of 25: $props" ;; esac
 case "$props" in *'"frame_slack":0.01'*) ;; *) fail "/props has no cli.frame_slack of 0.01: $props" ;; esac
 echo "ok: /props says when a task splices, and the frame rule's numbers"

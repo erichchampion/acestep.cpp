@@ -102,6 +102,7 @@ $effect.root(() => {
 // and one still due as the page hides or is left is written then.
 let unsaved: string | null = null;
 let saveQueued = 0;
+let saveWarned = false;
 function saveNow() {
 	cancelAnimationFrame(saveQueued);
 	saveQueued = 0;
@@ -111,7 +112,8 @@ function saveNow() {
 	} catch (e) {
 		// full or blocked, as load() allows for: the page goes on, unsaved
 		// (cadenza-audio #1182)
-		console.warn('ace: could not save the settings', e);
+		if (!saveWarned) console.warn('ace: could not save the settings', e);
+		saveWarned = true;
 	}
 	unsaved = null;
 }

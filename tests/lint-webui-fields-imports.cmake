@@ -26,7 +26,9 @@ foreach(statement IN LISTS statements)
     string(STRIP "${statement}" statement)
     string(REPLACE "<semi>" ";" statement "${statement}")
     if(statement MATCHES "^import")
-        if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]")
+        # `import type from '...'` and `import type, {...}` import a value
+        # named `type`, which Node keeps
+        if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]" OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from[ \t\n'\"]|[ \t\n]*,)")
             string(APPEND bad "\n  ${statement}")
         endif()
     elseif(statement MATCHES "from[ \t\n]*['\"]")
