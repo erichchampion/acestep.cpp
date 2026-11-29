@@ -22,14 +22,13 @@
 		jobResultLatents
 	} from '../lib/api.js';
 	import { saveJob, clearJob, putSong } from '../lib/db.js';
-	import type { AceTaskInfo, Song } from '../lib/types.js';
+	import type { AceRequest, AceTaskInfo, Song } from '../lib/types.js';
 	import { displaySongName } from '../lib/songName.js';
 	import {
 		DRAG_UNSTARTED,
 		regionAfterDrag,
 		regionForNewSource,
 		regionDrawn,
-		contentOf,
 		composedOf,
 		holdsSettings,
 		withCurrentSettings,
@@ -192,6 +191,9 @@
 	// touches an existing card and only the very one it analyzed.
 	async function scan() {
 		scanning = true;
+		// the LM model this understand is sent with: the form may move on
+		// while it runs, and the result's echo may name none (#1182)
+		const asked = { caption: '', lm_model: app.request.lm_model } as AceRequest;
 		try {
 			const jobId = await understandSubmit(
 				song.latents ? null : song.audio,
@@ -232,7 +234,7 @@
 			if (requests.length > 0) {
 				setRequest(withCurrentSettings(requests[0], app.request));
 			}
-			app.pendingRequests = requests.map((r) => composedOf(r, app.request));
+			app.pendingRequests = requests.map((r) => composedOf(r, asked));
 			app.pendingIndex = 0;
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));

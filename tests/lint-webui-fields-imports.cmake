@@ -63,6 +63,34 @@ function(value_imports text out)
     set(${out} "${bad}" PARENT_SCOPE)
 endfunction()
 
+# A second net, on the raw lines: one that is plainly a value import or
+# re-export on its own -- `import {`, `import *`, `import '...'`, `import x
+# from` or `import x,`, `export {...} from '...'`, `export * from '...'`, not
+# `import type` or `export type`. A quote or backtick in a regex literal
+# starts a string the read as code can't tell from one, which could hide
+# what follows it; such a line is still seen here. A line of a comment or a
+# string that reads so is the one false alarm; the read as code alone sees
+# an import that wraps, or one after other code on its line.
+function(raw_value_imports text out)
+    string(REPLACE ";" "@semi@" text "${text}")
+    string(REPLACE "[" "@lb@" text "${text}")
+    string(REPLACE "]" "@rb@" text "${text}")
+    string(REPLACE "\n" ";" lines "${text}")
+    set(bad "")
+    foreach(line IN LISTS lines)
+        if(line MATCHES "^[ \t]*import[ \t]*({|\\*|'|\"|[A-Za-z_$][A-Za-z0-9_$]*[ \t]*(,|from[ \t'\"]))"
+           AND NOT line MATCHES "^[ \t]*import[ \t]+type[ \t{*]"
+           OR line MATCHES "^[ \t]*import[ \t]+type([ \t]+from[ \t'\"]|[ \t]*,)"
+           OR (line MATCHES "^[ \t]*export[ \t]*({[^}]*}|\\*)[ \t]*(as[ \t]+[A-Za-z_$][A-Za-z0-9_$]*[ \t]*)?from[ \t]*['\"]"))
+            string(APPEND bad "\n  ${line}")
+        endif()
+    endforeach()
+    string(REPLACE "@lb@" "[" bad "${bad}")
+    string(REPLACE "@rb@" "]" bad "${bad}")
+    string(REPLACE "@semi@" ";" bad "${bad}")
+    set(${out} "${bad}" PARENT_SCOPE)
+endfunction()
+
 # The self-check: each sample read as it must be, value imports found and
 # none seen where there are none.
 set(good_text [=[import type { A } from './a.js';
@@ -98,7 +126,19 @@ export const u = 'http://a';
 ----
 import.meta.dirname;
 ----
-const a = 1; import.meta.url;]=])
+const a = 1; import.meta.url;
+----
+import type
+	{ A } from './a.js';
+----
+/*
+ import the thing
+*/
+export const y = 1;
+----
+const help = `
+import x
+`;]=])
 set(bad_text [=[import{ x } from './y.js';
 ----
 export { x } from './y.js';
@@ -147,7 +187,11 @@ function f() {}
 ----
 export * from './y.js' with { type: 'json' };
 ----
-import type from'./x.js';]=])
+import type from'./x.js';
+----
+const re = /`/;
+export { x } from './y.js';
+const t = `a`;]=])
 # The samples, one string each kind, `----` lines between them: their
 # semicolons made markers before they are split, as CMake lists split there.
 foreach(kind good bad)
@@ -159,8 +203,8 @@ endforeach()
 # every sample split apart as written: a semicolon unmarked would split one
 list(LENGTH good_samples n_good)
 list(LENGTH bad_samples n_bad)
-if(NOT n_good EQUAL 13 OR NOT n_bad EQUAL 19)
-    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 13 and 19")
+if(NOT n_good EQUAL 16 OR NOT n_bad EQUAL 20)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 16 and 20")
 endif()
 foreach(kind good bad)
     foreach(sample IN LISTS ${kind}_samples)
@@ -170,6 +214,9 @@ foreach(kind good bad)
         set(code "${sample}")
         code_only(code)
         value_imports("${code}" found)
+        string(REPLACE "@semi@" ";" raw "${sample}")
+        raw_value_imports("${raw}" raw_found)
+        string(APPEND found "${raw_found}")
         if((kind STREQUAL "good" AND NOT found STREQUAL "") OR (kind STREQUAL "bad" AND found STREQUAL ""))
             message(FATAL_ERROR "lint self-check: a ${kind} sample read wrong:\n${sample_shown}\nfound:${found}")
         endif()
@@ -180,20 +227,10 @@ if(NOT DEFINED FIELDS OR NOT EXISTS "${FIELDS}")
     message(FATAL_ERROR "lint-webui-fields-imports: FIELDS='${FIELDS}' is not a file")
 endif()
 file(READ "${FIELDS}" text)
-# A second net, on the raw lines: each that starts with `import` must be
-# `import type`. A quote or backtick in a regex literal starts a string the
-# read as code can't tell from one, which could hide what follows it; an
-# import starts its line, which no literal hides. (One after a statement on
-# the same line as such a regex is still unseen.)
-file(STRINGS "${FIELDS}" raw_lines REGEX "^[ \t]*import([ \t{*'\"]|$)")
-set(raw_bad "")
-foreach(line IN LISTS raw_lines)
-    if(NOT line MATCHES "^[ \t]*import[ \t]+type[ \t{*]" OR line MATCHES "^[ \t]*import[ \t]+type([ \t]+from[ \t'\"]|[ \t]*,)")
-        string(APPEND raw_bad "\n  ${line}")
-    endif()
-endforeach()
+set(raw_text "${text}")
 code_only(text)
 value_imports("${text}" bad)
+raw_value_imports("${raw_text}" raw_bad)
 string(APPEND bad "${raw_bad}")
 if(NOT bad STREQUAL "")
     message(FATAL_ERROR "lint-webui-fields-imports: ${FIELDS} imports a value, which "
