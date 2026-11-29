@@ -35,7 +35,6 @@
 		buildSparse,
 		clearSection,
 		withCurrentSettings,
-		contentOf,
 		composedOf,
 		keptAdapter,
 		savedPending,
