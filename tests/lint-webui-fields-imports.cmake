@@ -4,66 +4,171 @@
 # written -- './x.js', a file only the bundler maps to x.ts -- so a value
 # import would fail the test as ERR_MODULE_NOT_FOUND instead of saying why.
 #
-# Comments are dropped first. Then two reads, each catching what the other
-# can't: by line, every line starting `import` must be `import type` (a
-# brace or a star may follow `type` unspaced; `import type from` and
-# `import type,` import a value named type), and every line starting
-# `export` that names a module must be `export type`; and by statement, the
-# same of an import or a re-export that wraps over lines or shares one with
-# another statement. No dynamic `import(` may appear.
+# Read as code: each string literal made a placeholder and each comment
+# blanked, in one left-to-right pass, so a "//" or a "/*" in a string hides
+# nothing and a "from" in one is no re-export (cadenza-audio #1338). Then by
+# statement, each ending at its `;` or where the next `import` or `export`
+# starts a line: every `import` must be `import type` (a brace or a star may
+# follow `type` unspaced; `import type from` and `import type,` import a
+# value named type), every `export ... from '...'` must be `export type`, and
+# no dynamic `import(` may appear. A self-check of these rules runs first.
 #
 #   cmake -DFIELDS=<path to fields.ts> -P lint-webui-fields-imports.cmake
+
+# `var`'s TypeScript as code: every string literal ('', "" or ``) made
+# @str@, every comment a space -- one regex of the four, so whichever starts
+# first is taken whole -- and the brackets and semicolons CMake's lists read
+# made markers.
+function(code_only var)
+    set(text "${${var}}")
+    string(REPLACE "[" "@lb@" text "${text}")
+    string(REPLACE "]" "@rb@" text "${text}")
+    string(REPLACE ";" "@semi@" text "${text}")
+    string(REGEX REPLACE "\"([^\"\\\\\n]|\\\\.)*\"|'([^'\\\\\n]|\\\\.)*'|`([^`\\\\]|\\\\.)*`|/\\*([^*]|\\*+[^*/])*\\*+/|//[^\n]*"
+                         "@q@\\0@q@" text "${text}")
+    # what the one pass matched, each told apart by its first characters:
+    # a comment becomes a space, a string the placeholder
+    string(REGEX REPLACE "@q@/\\*([^@]|@[^q]|@q[^@])*@q@" " " text "${text}")
+    string(REGEX REPLACE "@q@//[^\n]*@q@" " " text "${text}")
+    string(REGEX REPLACE "@q@([^@]|@[^q]|@q[^@])*@q@" "@str@" text "${text}")
+    set(${var} "${text}" PARENT_SCOPE)
+endfunction()
+
+# The statements of code_only'd `text` that import or re-export a value,
+# listed in `out` (empty when none), one per line.
+function(value_imports text out)
+    set(bad "")
+    if(text MATCHES "(^|[^A-Za-z0-9_$.])import[ \t\n]*\\(")
+        string(APPEND bad "\n  a dynamic import(...)")
+    endif()
+    # a statement ends at its `;`, or where the next import or export starts
+    # a line
+    string(REGEX REPLACE "\n([ \t]*(import|export)([^A-Za-z0-9_$]|$))" "@semi@\n\\1" text "${text}")
+    string(REPLACE "@semi@" ";" statements "${text}")
+    foreach(statement IN LISTS statements)
+        string(STRIP "${statement}" statement)
+        if(statement MATCHES "^import([^A-Za-z0-9_$]|$)")
+            if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]"
+               OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from[ \t\n]|[ \t\n]*,)")
+                string(APPEND bad "\n  ${statement}")
+            endif()
+        elseif(statement MATCHES "^export[^A-Za-z0-9_$]" AND statement MATCHES "[ \t\n}*]from[ \t\n]*@str@[ \t\n]*$")
+            if(NOT statement MATCHES "^export[ \t\n]+type[ \t\n{*]")
+                string(APPEND bad "\n  ${statement}")
+            endif()
+        endif()
+    endforeach()
+    string(REPLACE "@lb@" "[" bad "${bad}")
+    string(REPLACE "@rb@" "]" bad "${bad}")
+    set(${out} "${bad}" PARENT_SCOPE)
+endfunction()
+
+# The self-check: each sample read as it must be, value imports found and
+# none seen where there are none.
+set(good_text [=[import type { A } from './a.js';
+----
+import type{ A } from './a.js';
+----
+export type { T } from './types.js';
+----
+export type {
+	T
+} from './types.js';
+----
+export function f(a: number[]): number {
+	return a[0];
+}
+----
+// import { x } from './y.js';
+export const z = 1;
+----
+/* import { x } from './y.js'; */
+export const z = 1;
+----
+// the import (of nothing)
+export const z = 1;
+----
+const s = 'imported from x';
+----
+export function f() {
+	return 'read from' + 'x';
+}
+----
+export const u = 'http://a';]=])
+set(bad_text [=[import{ x } from './y.js';
+----
+export { x } from './y.js';
+----
+export {
+	x,
+	y
+} from './y.js';
+----
+export * from './y.js';
+----
+import './side.js';
+----
+import type { A } from './t.js'; import { b } from './x.js';
+----
+const m = await import('./x.js');
+----
+import { x } from './x.js'
+export function f(): Promise<void> { return g(); }
+----
+export const a = 1;
+import { x } from './x.js'
+----
+import type from './x.js';
+----
+import type, { A } from './x.js';
+----
+const u = 'http://a'; import { x } from './x.js';
+----
+const r = '/*';
+import { x } from './x.js';
+----
+export {
+	a
+} from '@x/y.js';
+----
+export {
+	a
+} from './y.js']=])
+# The samples, one string each kind, `----` lines between them: their
+# semicolons made markers before they are split, as CMake lists split there.
+foreach(kind good bad)
+    string(REPLACE ";" "@semi@" text "${${kind}_text}")
+    string(REPLACE "[" "@lb@" text "${text}")
+    string(REPLACE "]" "@rb@" text "${text}")
+    string(REPLACE "\n----\n" ";" ${kind}_samples "${text}")
+endforeach()
+# every sample split apart as written: a semicolon unmarked would split one
+list(LENGTH good_samples n_good)
+list(LENGTH bad_samples n_bad)
+if(NOT n_good EQUAL 11 OR NOT n_bad EQUAL 15)
+    message(FATAL_ERROR "lint self-check: ${n_good} good and ${n_bad} bad samples, want 11 and 15")
+endif()
+foreach(kind good bad)
+    foreach(sample IN LISTS ${kind}_samples)
+        string(REPLACE "@lb@" "[" sample "${sample}")
+        string(REPLACE "@rb@" "]" sample "${sample}")
+        string(REPLACE "@semi@" ";" sample_shown "${sample}")
+        set(code "${sample}")
+        code_only(code)
+        value_imports("${code}" found)
+        if((kind STREQUAL "good" AND NOT found STREQUAL "") OR (kind STREQUAL "bad" AND found STREQUAL ""))
+            message(FATAL_ERROR "lint self-check: a ${kind} sample read wrong:\n${sample_shown}\nfound:${found}")
+        endif()
+    endforeach()
+endforeach()
+
 if(NOT DEFINED FIELDS OR NOT EXISTS "${FIELDS}")
     message(FATAL_ERROR "lint-webui-fields-imports: FIELDS='${FIELDS}' is not a file")
 endif()
 file(READ "${FIELDS}" text)
-# CMake lists split on `;` and read brackets: both are made markers first.
-string(REPLACE "[" "@lb@" text "${text}")
-string(REPLACE "]" "@rb@" text "${text}")
-string(REPLACE ";" "@semi@" text "${text}")
-# The comments, block and line, dropped.
-string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" " " text "${text}")
-string(REGEX REPLACE "//[^\n]*" "" text "${text}")
-
-set(bad "")
-# An import or a re-export, its text from its keyword: whether Node strips it.
-function(check_statement statement)
-    string(STRIP "${statement}" statement)
-    if(statement MATCHES "^import")
-        if(NOT statement MATCHES "^import[ \t\n]+type[ \t\n{*]"
-           OR statement MATCHES "^import[ \t\n]+type([ \t\n]+from[ \t\n'\"]|[ \t\n]*,)")
-            set(bad "${bad}\n  ${statement}" PARENT_SCOPE)
-        endif()
-    elseif(statement MATCHES "^export.*from[ \t\n]*['\"]")
-        if(NOT statement MATCHES "^export[ \t\n]+type[ \t\n{*]")
-            set(bad "${bad}\n  ${statement}" PARENT_SCOPE)
-        endif()
-    endif()
-endfunction()
-
-# By line: each line starting with a keyword, up to its first `;` if any.
-string(REPLACE "\n" ";" lines "${text}")
-foreach(line IN LISTS lines)
-    if(line MATCHES "^[ \t]*(import|export)([ \t{*'\"]|$)")
-        string(REGEX REPLACE "@semi@.*" "" line "${line}")
-        check_statement("${line}")
-    endif()
-endforeach()
-# By statement: each from its keyword -- at a line's start or after a `;` --
-# to its `;`, over lines.
-string(REPLACE "@semi@" "@semi@\n" split "${text}")
-string(REGEX MATCHALL "(^|\n)[ \t]*(import|export)[ \t\n{*'\"][^\n@]*(\n[^\n@]*)*@semi@" statements "${split}")
-foreach(statement IN LISTS statements)
-    string(REPLACE "@semi@" "" statement "${statement}")
-    check_statement("${statement}")
-endforeach()
-if(text MATCHES "(^|[^A-Za-z0-9_$.])import[ \t\n]*\\(")
-    string(APPEND bad "\n  a dynamic import(...)")
-endif()
-if(bad)
-    string(REPLACE "@lb@" "[" bad "${bad}")
-    string(REPLACE "@rb@" "]" bad "${bad}")
-    string(REPLACE "@semi@" ";" bad "${bad}")
+code_only(text)
+value_imports("${text}" bad)
+if(NOT bad STREQUAL "")
     message(FATAL_ERROR "lint-webui-fields-imports: ${FIELDS} imports a value, which "
                         "fields.test.ts cannot load under Node; import types alone, or move "
                         "the value's use out of fields.ts:${bad}")
