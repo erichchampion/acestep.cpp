@@ -60,7 +60,7 @@ const batchOf = (
 	s: () => number,
 	t?: readonly AceTaskInfo[],
 	cap: number | undefined = 9
-) => buildSynthBatch(p, f, a as readonly string[] | undefined, s, t, cap);
+) => buildSynthBatch(p, f, a, s, t, cap);
 let next = 100;
 const seed = () => (next += 1000);
 
@@ -632,6 +632,29 @@ const sameFields = (a: object, b: object) =>
 		withCurrentSettings(echo, formNow)
 	);
 }
+
+// A take's song keeps the form's LM settings, which a pending request no
+// longer carries, so loading it sets them again (#1182).
+{
+	const b = built(
+		batchOf(
+			[contentOf({ caption: 'a', lm_temperature: 0.2 } as AceRequest)],
+			{ caption: 'a', lm_temperature: 0.6 },
+			[],
+			seed
+		)
+	);
+	expect(
+		"a song keeps the form's LM settings",
+		b.expanded[0].lm_temperature === 0.6,
+		b.expanded[0]
+	);
+	expect('the /synth request is as before', b.toSend[0].lm_temperature === undefined, b.toSend[0]);
+}
+expect(
+	'a null caption is kept as none',
+	contentOf({ caption: null } as unknown as AceRequest).caption === ''
+);
 
 // An adapter is dropped only once a /props has said the server lacks it;
 // before one loads, the server says it (#1182 item 10).

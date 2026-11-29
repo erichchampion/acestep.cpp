@@ -66,10 +66,14 @@
 		if (app.props) knownAdapters = app.props.adapters ?? [];
 	});
 	let adapterList = $derived(knownAdapters ?? []);
+	// an adapter the request asks that the list doesn't hold: offered so the
+	// select shows it -- before /props loads, one the request still sends --
+	// and said stale once /props has said the server lacks it (#1182)
+	let adapterUnlisted = $derived(
+		!!app.request.adapter && !adapterList.includes(String(app.request.adapter))
+	);
 	let adapterStale = $derived(
-		!!app.request.adapter &&
-			knownAdapters != null &&
-			!keptAdapter(String(app.request.adapter), knownAdapters)
+		adapterUnlisted && !keptAdapter(String(app.request.adapter), knownAdapters)
 	);
 	let vaeList = $derived(app.props?.models.vae ?? []);
 	let taskType = $derived(app.request.task_type || d?.task_type || '');
@@ -648,8 +652,10 @@
 					title="Adapter merged into DiT at load time. Must match the exact DiT it was trained on. Scanned from --adapters directory. Supports LoRA as a ComfyUI single .safetensors or a PEFT directory with adapter_model.safetensors and adapter_config.json."
 				>
 					<option value="">Disabled</option>
-					{#if adapterStale}
-						<option value={app.request.adapter} disabled>{app.request.adapter}</option>
+					{#if adapterUnlisted}
+						<option value={app.request.adapter} disabled
+							>{app.request.adapter}{adapterStale ? ' (not on the server)' : ''}</option
+						>
 					{/if}
 					{#each adapterList as name}
 						<option value={name}>{name}</option>

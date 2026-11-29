@@ -136,7 +136,7 @@ export const CONTENT_SECTIONS: readonly FieldSection[] = ['content', 'metadata']
 export function contentOf(r: AceRequest): AceRequest {
 	const out: AceRequest = { caption: String(r.caption ?? '') };
 	for (const f of FIELDS) {
-		if (!CONTENT_SECTIONS.includes(f.section)) continue;
+		if (f.key === 'caption' || !CONTENT_SECTIONS.includes(f.section)) continue;
 		const v = get(r, f.key);
 		if (v !== undefined) set(out, f.key, v);
 	}
@@ -517,9 +517,12 @@ export function buildSynthBatch(
 		const base = hasSeed ? (userSeed as number) : Math.min(seed(), lastSeed);
 		toSend.push({ ...r, seed: base, synth_batch_size: synthBatch });
 		// each take's song keeps the batch size it was made at, so loading
-		// it sets the toolbar's again
+		// it sets the toolbar's again, and the form's LM settings, which the
+		// /synth request needs none of but a pending request no longer
+		// carries (#1182)
+		const song = withSections(r, form, ['lm']);
 		for (let take = 0; take < synthBatch; take++) {
-			expanded.push({ ...r, seed: base + take, synth_batch_size: synthBatch });
+			expanded.push({ ...song, seed: base + take, synth_batch_size: synthBatch });
 		}
 	}
 	return { toSend, expanded };

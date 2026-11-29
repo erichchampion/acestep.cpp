@@ -203,7 +203,11 @@
 			clearJob('lm');
 			if (song.id != null) {
 				const useNewRequest = requests.length > 0 && !song.request.caption;
-				const newRequest = useNewRequest ? requests[0] : song.request;
+				// the understood content, with the card's own settings: not the
+				// settings the server echoed (#1182)
+				const newRequest = useNewRequest
+					? withCurrentSettings(requests[0], song.request)
+					: song.request;
 				const dirty = (latents && latents !== song.latents) || newRequest !== song.request;
 				if (dirty) {
 					if (latents) song.latents = latents;
