@@ -113,6 +113,9 @@ export function clearJob(key: string) {
 export interface LmJob {
 	id: string;
 	lm_model?: string;
+	// the job finished, and its key is kept for a fetch that failed: aged
+	// from then; a job not yet finished is resumed however long it queues
+	finished?: boolean;
 }
 
 // saved with the time it was, so a key kept past KEPT_LM_JOB_MS is dropped
@@ -120,9 +123,10 @@ export function saveLmJob(job: LmJob) {
 	localStorage.setItem('ace-job-lm', JSON.stringify({ ...job, saved: Date.now() }));
 }
 
-// the saved LM job, or none: one kept past KEPT_LM_JOB_MS, or saved by an
-// older page with no time -- a bare id among them -- is dropped, not
-// resumed into a form that has moved on (cadenza-audio #1344)
+// the saved LM job, or none: a finished one kept past KEPT_LM_JOB_MS, or
+// one an older page saved with no time -- a bare id among them -- is
+// dropped, not resumed into a form that has moved on; one not yet
+// finished is resumed, however long it has queued (cadenza-audio #1344)
 export function loadLmJob(): LmJob | null {
 	const raw = localStorage.getItem('ace-job-lm');
 	if (!raw) return null;
@@ -132,12 +136,20 @@ export function loadLmJob(): LmJob | null {
 	} catch {
 		// a bare id, saved with no time
 	}
-	const job = parsed as { id?: unknown; lm_model?: unknown; saved?: unknown } | null;
+	const job = parsed as {
+		id?: unknown;
+		lm_model?: unknown;
+		saved?: unknown;
+		finished?: unknown;
+	} | null;
+	const saved =
+		job && typeof job === 'object' && typeof job.saved === 'number' ? job.saved : undefined;
 	if (
 		!job ||
 		typeof job !== 'object' ||
 		typeof job.id !== 'string' ||
-		!lmJobFresh(typeof job.saved === 'number' ? job.saved : undefined, Date.now())
+		saved === undefined ||
+		(job.finished === true && !lmJobFresh(saved, Date.now()))
 	) {
 		clearJob('lm');
 		return null;
