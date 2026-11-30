@@ -58,62 +58,63 @@ export function deleteSong(id: number): Promise<void> {
 }
 
 // The tab a job key is its own: localStorage, where the LM and synth keys
-// live, is every tab's, so a key says which tab sent its job and that tab
-// beats while it is open. A load resumes a key that is its own tab's (a
-// reload keeps the tab's id, in sessionStorage) or one whose tab has gone
-// quiet -- closed -- and leaves a live tab's alone, which would otherwise
-// keep its takes twice and write its pending requests over this tab's
-// (cadenza-audio #1344).
+// live, is every tab's, so a key says which tab sent its job, and each open
+// tab holds a Web Lock named for it, which the browser lets go when the tab
+// closes, crashes or is discarded -- however long a tab in the background
+// goes unscheduled. A load resumes a key of its own tab's (a reload keeps the
+// tab's id, in sessionStorage), or one whose tab holds no lock -- closed,
+// whose job a new tab still picks up -- and leaves a live tab's alone, which
+// would otherwise keep its takes twice and write its pending requests over
+// this tab's (cadenza-audio #1344). Without Web Locks (a page served over
+// plain http to another machine) every key is resumed, as before.
 const TAB_ID_KEY = 'ace-tab';
-const TAB_BEAT_PREFIX = 'ace-tab-beat-';
-export const TAB_BEAT_MS = 5_000;
-// a tab silent for three beats is gone
-export const TAB_QUIET_MS = 3 * TAB_BEAT_MS;
+const TAB_LOCK_PREFIX = 'ace-tab-';
+
+// a random id that needs no secure context, as crypto.randomUUID does
+function newTabId(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// whether this page load is a reload of its tab: a new or duplicated tab --
+// which copies sessionStorage -- is not, and takes an id of its own
+function reloaded(): boolean {
+	try {
+		const nav = performance.getEntriesByType('navigation')[0] as
+			| PerformanceNavigationTiming
+			| undefined;
+		return nav?.type === 'reload';
+	} catch {
+		return false;
+	}
+}
 
 let ownTab: string | null = null;
 function tabId(): string {
 	if (ownTab) return ownTab;
 	try {
-		ownTab = sessionStorage.getItem(TAB_ID_KEY);
-		if (!ownTab) {
-			ownTab = crypto.randomUUID();
-			sessionStorage.setItem(TAB_ID_KEY, ownTab);
-		}
+		const kept = sessionStorage.getItem(TAB_ID_KEY);
+		ownTab = kept && reloaded() ? kept : newTabId();
+		sessionStorage.setItem(TAB_ID_KEY, ownTab);
 	} catch {
-		ownTab = ownTab ?? crypto.randomUUID();
+		ownTab = ownTab ?? newTabId();
 	}
 	return ownTab;
 }
 
-function beat() {
-	try {
-		localStorage.setItem(TAB_BEAT_PREFIX + tabId(), String(Date.now()));
-	} catch {
-		// full or blocked: the keys this tab saves read as a quiet tab's
-	}
-}
-
-// start this tab's beat, for as long as the page is open; a page that goes
-// says so at once
-export function startTabBeat() {
-	beat();
-	setInterval(beat, TAB_BEAT_MS);
-	addEventListener('pagehide', () => {
-		try {
-			localStorage.removeItem(TAB_BEAT_PREFIX + tabId());
-		} catch {
-			// blocked
-		}
-	});
+// hold this tab's lock for as long as the page is open
+export function holdTabLock() {
+	navigator.locks?.request(TAB_LOCK_PREFIX + tabId(), () => new Promise<void>(() => {}));
 }
 
 // whether a key saved by tab `owner` is this tab's to resume: its own, one
-// saved before keys said a tab, or a tab no longer beating
-function resumesHere(owner: unknown): boolean {
-	if (typeof owner !== 'string' || owner === tabId()) return true;
+// saved before keys said a tab, or a tab that holds no lock -- or any, with
+// no Web Locks to ask
+async function resumesHere(owner: unknown): Promise<boolean> {
+	if (typeof owner !== 'string' || owner === tabId() || !navigator.locks) return true;
 	try {
-		const last = Number(localStorage.getItem(TAB_BEAT_PREFIX + owner));
-		return !(Date.now() - last < TAB_QUIET_MS);
+		const { held } = await navigator.locks.query();
+		return !held?.some((lock) => lock.name === TAB_LOCK_PREFIX + owner);
 	} catch {
 		return true;
 	}
@@ -145,8 +146,8 @@ export interface PendingJob {
 // false when storage is full or blocked: the job runs on, unsaved, and a
 // reload has no key to resume (cadenza-audio #1162)
 export function saveJob(key: string, job: PendingJob | string): boolean {
-	const val = typeof job === 'string' ? job : JSON.stringify({ ...job, owner: tabId() });
 	try {
+		const val = typeof job === 'string' ? job : JSON.stringify({ ...job, owner: tabId() });
 		localStorage.setItem('ace-job-' + key, val);
 		return true;
 	} catch (e) {
@@ -156,16 +157,20 @@ export function saveJob(key: string, job: PendingJob | string): boolean {
 }
 
 // the saved job to resume, or none -- none for another live tab's, whose key
-// is left for it
-export function loadJob(key: string): PendingJob | null {
+// is left for it. One this tab takes over from a closed tab is saved again as
+// this tab's, so a third tab doesn't take it too.
+export async function loadJob(key: string): Promise<PendingJob | null> {
 	const raw = localStorage.getItem('ace-job-' + key);
 	if (!raw) return null;
+	let job: PendingJob | null = null;
 	try {
-		const job = JSON.parse(raw);
-		return resumesHere(job?.owner) ? job : null;
+		job = JSON.parse(raw);
 	} catch {
 		return null;
 	}
+	if (!job || !(await resumesHere(job.owner))) return null;
+	if (job.owner !== tabId()) saveJob(key, job);
+	return job;
 }
 
 export function loadJobId(key: string): string | null {
@@ -188,7 +193,7 @@ export function clearJob(key: string) {
 
 // an LM job as it is saved: its id and the LM model it was sent with, for a
 // resume after a reload to record -- the form may have moved on, and the
-// result's echo may name none (cadenza-audio #1344)
+// result's echo names none from an older server (cadenza-audio #1344)
 export interface LmJob {
 	id: string;
 	lm_model?: string;
@@ -266,14 +271,15 @@ export function clearLmJob(id: string) {
 // the form is the one it finished over and within KEPT_LM_JOB_MS of its
 // finish: past either, the form has moved on -- typed, rolled, loaded,
 // reset, in this tab or another -- and its key is dropped (#1344).
-export function loadLmJob(form: string): LmJob | null {
+export async function loadLmJob(form: string): Promise<LmJob | null> {
 	const job = keptLmJob();
 	if (!job) {
 		clearJob('lm');
 		return null;
 	}
-	// another live tab's call: left for it
-	if (!resumesHere(job.owner)) return null;
+	// another live tab's call: left for it; a closed tab's, taken over
+	if (!(await resumesHere(job.owner))) return null;
+	if (job.owner !== tabId()) keep(job);
 	if (job.finished && (job.form !== form || !lmJobFresh(job.saved, Date.now()))) {
 		clearJob('lm');
 		return null;
@@ -319,9 +325,11 @@ export function scanEnded(id: string) {
 	keepScans(scans().filter((s) => s !== id));
 }
 
-// the understands a reload cut off, cleared: for the load to stop
+// the understands this tab's reload cut off, cleared: for the load to stop.
+// None in a new or duplicated tab, whose copied list is another tab's own
+// understands, still running there.
 export function scansCutOff(): string[] {
-	const ids = scans();
+	const ids = reloaded() ? scans() : [];
 	keepScans([]);
 	return ids;
 }

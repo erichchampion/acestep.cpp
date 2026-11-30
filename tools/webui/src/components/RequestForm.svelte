@@ -27,7 +27,7 @@
 		markLmJobFinished,
 		clearFinishedLmJob,
 		clearLmJob,
-		startTabBeat,
+		holdTabLock,
 		scansCutOff,
 		type PendingJob
 	} from '../lib/db.js';
@@ -222,18 +222,35 @@
 
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
-		// this tab's beat, which says its job keys are a live tab's (#1344)
-		startTabBeat();
+		// this tab's lock, which says its job keys are a live tab's (#1344)
+		holdTabLock();
 		// an understand this tab's reload cut off: its card never hears its
-		// result, so it is stopped, not left holding the LM unseen (#1344)
+		// result, so it is stopped, not left holding the LM unseen (#1344).
+		// One cut off while its audio still uploaded was never recorded.
 		const cutOff = scansCutOff();
 		if (cutOff.length > 0) {
-			Promise.all(cutOff.map((id) => cancelJob(id).catch(() => {}))).then(() =>
-				toast('A song analysis the reload cut off was stopped: analyse it again.')
+			Promise.all(
+				cutOff.map((id) =>
+					cancelJob(id).then(
+						() => true,
+						() => false
+					)
+				)
+			).then((stopped) =>
+				toast(
+					stopped.every(Boolean)
+						? 'A song analysis the reload cut off was stopped: analyse it again.'
+						: "A song analysis the reload cut off couldn't be stopped, so it runs on: wait for it, or restart the server."
+				)
 			);
 		}
+		void resumeJobs();
+	});
+
+	// the jobs a reload finds to resume, this tab's own or a closed tab's
+	async function resumeJobs() {
 		// LM job, its results recorded with the model it was sent with
-		const lmJob = loadLmJob(formNow());
+		const lmJob = await loadLmJob(formNow());
 		if (lmJob) {
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
@@ -270,7 +287,7 @@
 
 		// synth job, and its run's compositions still to send, put back as
 		// pending (cadenza-audio #1162)
-		const synthJob = loadJob('synth');
+		const synthJob = await loadJob('synth');
 		if (synthJob && !synthJob.id) {
 			// a run between two of its jobs: none to poll
 			clearJob('synth');
@@ -295,7 +312,7 @@
 					synthJobId = null;
 				});
 		}
-	});
+	}
 
 	function reset() {
 		if (formBusy()) return;

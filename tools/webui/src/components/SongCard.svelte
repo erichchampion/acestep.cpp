@@ -208,7 +208,7 @@
 		app.scans++;
 		const cancels = app.lmCancels;
 		// the LM model this understand is sent with: the form may move on
-		// while it runs, and the result's echo may name none (#1182)
+		// while it runs, and an older server's echo names none (#1182, #1344)
 		const asked = { caption: '', lm_model: app.request.lm_model } as AceRequest;
 		try {
 			const jobId = await understandSubmit(

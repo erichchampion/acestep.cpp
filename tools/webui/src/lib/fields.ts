@@ -152,9 +152,9 @@ export function contentOf(r: AceRequest): AceRequest {
 }
 
 // an LM or understand result as a pending one: contentOf it, with the LM
-// model the asking request named when the echo names none -- an empty one
-// the server resolved to its own, which it doesn't say -- so a take's song
-// records a model, not the form's at synth time (cadenza-audio #1182)
+// model the asking request named when the echo names none -- a server older
+// than its naming the model it resolved (cadenza-audio #1344) -- so a take's
+// song records a model, not the form's at synth time (cadenza-audio #1182)
 export function composedOf(result: AceRequest, asked: AceRequest): AceRequest {
 	const kept = contentOf(result);
 	if (!kept.lm_model && asked.lm_model) kept.lm_model = asked.lm_model;

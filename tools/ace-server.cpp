@@ -1385,13 +1385,13 @@ static void understand_worker(std::shared_ptr<Job> job,
         g_loaded_vae.clear();
     }
 
-    // Which window a windowed result holds (#1149): its codes' first and
-    // count among the whole's, a key the request parser ignores, built as
-    // the request's own (#1179).
     // The LM that heard it, named as /lm's results name theirs (#1344).
     if (out.lm_model.empty()) {
         out.lm_model = lm_name;
     }
+    // Which window a windowed result holds (#1149): its codes' first and
+    // count among the whole's, a key the request parser ignores, built as
+    // the request's own (#1179).
     std::string json_part = "[" + request_to_json(&out, true, ace_understand_window_json(call)) + "]";
     job->result_body      = multipart_build_json_latent(json_part, captured_latent, captured_T_latent);
     job->result_mime      = MULTIPART_MIME;
