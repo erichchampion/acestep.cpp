@@ -1234,6 +1234,7 @@ static AceSynthJob * run_task(AceSynth *             ctx,
     // (the table's needs_source). A task that takes no source given one is
     // warned of.
     set_test_last_cover(kCoverRecordUnset);
+    ace_test_reset_last_timbre();
     set_test_last_task({ "", false });
     AceSynthBatchRefusal refusal;
     if (ace_synth_batch_refused(reqs, batch_n, &refusal)) {
@@ -1384,6 +1385,7 @@ AceSynthJob * ace_synth_job_run_dit(AceSynth *             ctx,
     // Reset before any refusal, so a call refused here leaves no former
     // run's record (run_task resets it again for its own).
     set_test_last_cover(kCoverRecordUnset);
+    ace_test_reset_last_timbre();
     set_test_last_task({ "", false });
     if (!ctx || !reqs || batch_n < 1 || batch_n > kAceSynthMaxTakes) {
         why = { -1, kAceRefusalRunBatch };

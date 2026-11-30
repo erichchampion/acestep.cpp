@@ -2327,14 +2327,28 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
     // poll, after the timbre encode.
     {
         const int read = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_FRAMES;
-        for (const auto & [frames, want] : { std::pair{ 4 * read, read }, std::pair{ 100, read }, std::pair{ 0, 1 } }) {
+        struct Case {
+            int frames, want;
+            int heads[3];
+        };
+
+        // Frame i holds i, so each segment's first frame is read off its
+        // first float: 3000 frames, thirds of 1000, each 250 centred, 375
+        // in; 100 frames repeated to 800, thirds of 266, 266 and 268, the
+        // segments at 8, 274 and 541 of the repeat, the reference's 8, 74, 41.
+        for (const Case & c : { Case{ 4 * read, read, { 375, 1375, 2375 } }, Case{ 100, read, { 8, 74, 41 } },
+                                Case{ 0, 1, { -1, -1, -1 } } }) {
+            const int frames = c.frames, want = c.want;
             AceRequest r;
             request_init(&r);
             r.caption   = "a short test";
             r.duration  = (float) seconds;
             r.seed      = 1;
             r.task_type = "text2music";
-            std::vector<float> lat((size_t) frames * 64, 0.01f);
+            std::vector<float> lat((size_t) frames * 64);
+            for (int i = 0; i < frames; i++) {
+                std::fill(lat.begin() + (size_t) i * 64, lat.begin() + (size_t) (i + 1) * 64, (float) i);
+            }
             AceSynthBatchRefusal why;
             const int            polls = dit_polls;
             AceSynthJob * job = ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, NULL, 0, frames ? lat.data() : NULL,
@@ -2346,6 +2360,13 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
                 fprintf(stderr, "[Test] FAIL: ref_latents of %d frames read %d timbre frames, want %d (%d polls)\n",
                         frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
                 rc = 1;
+            }
+            for (int k = 0; frames && k < 3; k++) {
+                if (ace_test_last_timbre_segment_head(k) != (float) c.heads[k]) {
+                    fprintf(stderr, "[Test] FAIL: ref_latents of %d frames: segment %d starts at frame %.0f, want %d\n",
+                            frames, k, ace_test_last_timbre_segment_head(k), c.heads[k]);
+                    rc = 1;
+                }
             }
         }
     }

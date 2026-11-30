@@ -456,10 +456,32 @@ bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float>
     return true;
 }
 
-static std::atomic<int> g_test_last_timbre_frames{ -1 };
+static std::atomic<int>   g_test_last_timbre_frames{ -1 };
+static std::atomic<float> g_test_last_timbre_heads[ACE_TIMBRE_SEGMENTS];
 
 int ace_test_last_timbre_frames() {
     return g_test_last_timbre_frames.load();
+}
+
+float ace_test_last_timbre_segment_head(int k) {
+    return k >= 0 && k < ACE_TIMBRE_SEGMENTS ? g_test_last_timbre_heads[k].load() : std::nanf("");
+}
+
+void ace_test_reset_last_timbre() {
+    g_test_last_timbre_frames.store(-1);
+    for (auto & h : g_test_last_timbre_heads) {
+        h.store(std::nanf(""));
+    }
+}
+
+// What ops_encode_timbre read, for the test hooks: its frames and each
+// segment's first float -- every path's, the silence fallbacks' too.
+static void record_timbre(const SynthState & s) {
+    g_test_last_timbre_frames.store(s.S_ref_timbre);
+    for (int k = 0; k < ACE_TIMBRE_SEGMENTS; k++) {
+        const size_t at = (size_t) k * ACE_TIMBRE_SEGMENT_FRAMES * 64;
+        g_test_last_timbre_heads[k].store(at < s.timbre_feats.size() ? s.timbre_feats[at] : std::nanf(""));
+    }
 }
 
 // 0 on success (including the deliberate fall-back to silence when a ref_audio
@@ -478,7 +500,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
             s.timbre_feats.assign(ref.latents, ref.latents + (size_t) ref.T_latent * 64);
         }
         s.S_ref_timbre = (int) (s.timbre_feats.size() / 64);
-        g_test_last_timbre_frames.store(s.S_ref_timbre);
+        record_timbre(s);
         fprintf(stderr, "[Encode-Timbre] Latents in: %d frames (%.1fs), %d read, VAE encode skipped\n", ref.T_latent,
                 latent_frames_sec(ref.T_latent), s.S_ref_timbre);
         return 0;
@@ -490,6 +512,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
             fprintf(stderr, "[Encode-Timbre] WARNING: store_require_vae_enc failed, using silence\n");
             s.S_ref_timbre = 1;
             s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
+            record_timbre(s);
             return 0;
         }
         ModelHandle ref_vae_guard(ctx->store, ref_vae);
@@ -529,7 +552,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
         s.S_ref_timbre = 1;
         s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
     }
-    g_test_last_timbre_frames.store(s.S_ref_timbre);
+    record_timbre(s);
     return 0;
 }
 
