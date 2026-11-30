@@ -979,8 +979,11 @@ template <typename T> static bool same_setting(const T & a, const T & b) {
 // is refused; NULL when they agree (#1159). The task's own -- the region, the
 // track and the cover knobs -- only for a task that reads them. A lego that
 // asks no region asks the whole song, whichever unset bounds it sends.
-// duration is not held here: a batch's takes of differing durations is
-// #1162's.
+// A text2music's duration too, as the run reads it (ops_request_duration):
+// a batch runs at its first request's, and its metas say that one for every
+// take, so a take asked at another length is refused, not run at the
+// first's (cadenza-audio #1162). A source task's length is its source's,
+// whatever its duration says (ops_resolve_T), so its duration is unread.
 // `field` gets the JSON name of the field that differs.
 static const char * shared_field_differs(const AceRequest & a,
                                          const AceRequest & b,
@@ -1001,6 +1004,10 @@ static const char * shared_field_differs(const AceRequest & a,
     ACE_SHARED(repainting_start, task.reads_region && !region_unread)
     ACE_SHARED(repainting_end, task.reads_region && !region_unread)
     ACE_SHARED(track, task.reads_track)
+    if (!task.needs_source && !same_setting(ops_request_duration(a), ops_request_duration(b))) {
+        field = "duration";
+        return ACE_REFUSAL_DIFFERS_IN "duration: a batch runs as its first request's";
+    }
     // A text2music's codes are a take's own, but whether it has any is the
     // batch's: the first's set the instruction and the context for all
     // (run_text2music), so a take with codes and one without cannot share.
@@ -1239,9 +1246,10 @@ static AceSynthJob * run_task(AceSynth *             ctx,
     // reads_region: the engine's one check of it, #1150), a repaint's own
     // inverted region and a length its duration or codes set past the most
     // (#1193), a duration short of one frame (#1351), a setting the batch
-    // shares that differs; the rule the tools ask too (#1123) -- and a task
-    // that works from a source given none (the table's needs_source). A task
-    // that takes no source given one is warned of.
+    // shares that differs -- a text2music's duration too (#1162); the rule
+    // the tools ask too (#1123) -- and a task that works from a source given
+    // none (the table's needs_source). A task that takes no source given one
+    // is warned of.
     set_test_last_cover(kCoverRecordUnset);
     ace_test_reset_last_timbre();
     set_test_last_task({ "", false });
