@@ -113,46 +113,75 @@ export function clearJob(key: string) {
 export interface LmJob {
 	id: string;
 	lm_model?: string;
-	// the job finished, and its key is kept for a fetch that failed: aged
-	// from then; a job not yet finished is resumed however long it queues
+}
+
+// what a saved LM job's key holds beside the job: once the job has finished
+// -- its key kept for a result fetch that failed -- the time it finished and
+// the form as it was then. A running job's key is its tab's alone: nothing
+// else clears it, so another tab's form or synth never drops it.
+interface KeptLmJob extends LmJob {
 	finished?: boolean;
+	saved?: number;
+	form?: string;
 }
 
-// saved with the time it was, so a key kept past KEPT_LM_JOB_MS is dropped
-export function saveLmJob(job: LmJob) {
-	localStorage.setItem('ace-job-lm', JSON.stringify({ ...job, saved: Date.now() }));
-}
-
-// the saved LM job, or none: a finished one kept past KEPT_LM_JOB_MS, or
-// one an older page saved with no time -- a bare id among them -- is
-// dropped, not resumed into a form that has moved on; one not yet
-// finished is resumed, however long it has queued (cadenza-audio #1344)
-export function loadLmJob(): LmJob | null {
+function keptLmJob(): KeptLmJob | null {
 	const raw = localStorage.getItem('ace-job-lm');
 	if (!raw) return null;
 	let parsed: unknown = null;
 	try {
 		parsed = JSON.parse(raw);
 	} catch {
-		// a bare id, saved with no time
+		// a bare id, as an older page saved it
 	}
-	const job = parsed as {
-		id?: unknown;
-		lm_model?: unknown;
-		saved?: unknown;
-		finished?: unknown;
-	} | null;
-	const saved =
-		job && typeof job === 'object' && typeof job.saved === 'number' ? job.saved : undefined;
-	if (
-		!job ||
-		typeof job !== 'object' ||
-		typeof job.id !== 'string' ||
-		saved === undefined ||
-		(job.finished === true && !lmJobFresh(saved, Date.now()))
-	) {
+	if (!parsed || typeof parsed !== 'object') return { id: raw };
+	const job = parsed as Record<string, unknown>;
+	if (typeof job.id !== 'string') return null;
+	return {
+		id: job.id,
+		lm_model: typeof job.lm_model === 'string' ? job.lm_model : undefined,
+		finished: job.finished === true,
+		saved: typeof job.saved === 'number' ? job.saved : undefined,
+		form: typeof job.form === 'string' ? job.form : undefined
+	};
+}
+
+// a job sent: its key, running
+export function saveLmJob(job: LmJob) {
+	localStorage.setItem('ace-job-lm', JSON.stringify(job));
+}
+
+// a job finished, its result still to be read: its key kept with the time
+// and `form`, the form's content as it is now, for loadLmJob to hold a
+// resume to
+export function markLmJobFinished(job: LmJob, form: string) {
+	localStorage.setItem(
+		'ace-job-lm',
+		JSON.stringify({ ...job, finished: true, saved: Date.now(), form })
+	);
+}
+
+// the saved LM job to resume into `form`, the form's content now, or none.
+// A running job -- or one an older page saved, with no finish said -- is
+// resumed however long it has queued. A finished one is resumed only while
+// the form is the one it finished over and within KEPT_LM_JOB_MS of its
+// finish: past either, the form has moved on -- typed, rolled, loaded,
+// reset, in this tab or another -- and its key is dropped (#1344).
+export function loadLmJob(form: string): LmJob | null {
+	const job = keptLmJob();
+	if (!job) {
 		clearJob('lm');
 		return null;
 	}
-	return { id: job.id, lm_model: typeof job.lm_model === 'string' ? job.lm_model : undefined };
+	if (job.finished && (job.form !== form || !lmJobFresh(job.saved, Date.now()))) {
+		clearJob('lm');
+		return null;
+	}
+	return { id: job.id, lm_model: job.lm_model };
+}
+
+// a synth sent: a finished job's kept result is not resumed over the form
+// after the form has gone; a running job's key, another tab's, is left
+export function clearFinishedLmJob() {
+	if (keptLmJob()?.finished) clearJob('lm');
 }

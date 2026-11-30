@@ -24,7 +24,9 @@
 		loadJobId,
 		clearJob,
 		saveLmJob,
-		loadLmJob
+		loadLmJob,
+		markLmJobFinished,
+		clearFinishedLmJob
 	} from '../lib/db.js';
 	import {
 		TASK_LABELS,
@@ -45,6 +47,7 @@
 		clearSection,
 		withCurrentSettings,
 		composedOf,
+		contentOf,
 		keptAdapter,
 		savedPending,
 		buildSynthBatch,
@@ -61,12 +64,14 @@
 	import DialogButton from './DialogButton.svelte';
 
 	let busy = $derived(app.lmBusy || app.synthBusy);
-	// what writes the form and the pending requests -- an LM call, Dice --
-	// waits for a card's understand too, which writes them as it ends (#1344)
-	let lmLocked = $derived(busy || app.scans > 0);
-	// a synth clears the pending requests as it ends, which a card's
-	// understand writes: it waits for one too (#1344)
-	let synthLocked = $derived(busy || app.scans > 0);
+	// what writes the form or the pending requests as it ends -- an LM call,
+	// Dice, a synth, which clears the pending requests -- waits for a card's
+	// understand too, which writes them as it ends (#1344)
+	let pipelineLocked = $derived(busy || app.scans > 0);
+	// the form's content as it is now -- what a resumed result would write
+	// over; its settings it keeps (withCurrentSettings) -- which a finished
+	// LM job's kept key is held to (#1344)
+	const formNow = () => JSON.stringify(contentOf($state.snapshot(app.request)));
 	let fileInput: HTMLInputElement;
 	let saveFormatOpen = $state(false);
 
@@ -199,7 +204,7 @@
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
 		// LM job, its results recorded with the model it was sent with
-		const lmJob = loadLmJob();
+		const lmJob = loadLmJob(formNow());
 		if (lmJob) {
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
@@ -211,7 +216,12 @@
 					clearJob('lm');
 					throw e;
 				})
-				.then(() => jobResultJson(lmId))
+				.then(() => {
+					// finished, as lmCall marks it: a fetch that fails keeps a key
+					// held to this form and aged from now
+					markLmJobFinished({ id: lmId, lm_model: lmJob.lm_model }, formNow());
+					return jobResultJson(lmId);
+				})
 				.then((results) => {
 					clearJob('lm');
 					app.pendingRequests = results.map((r) => composedOf(r, asked));
@@ -450,7 +460,7 @@
 
 	// shared: call an LM endpoint via the job system and load results into the form.
 	async function lmCall(fn: (req: AceRequest) => Promise<string>) {
-		if (lmLocked) return;
+		if (pipelineLocked) return;
 		app.lmBusy = true;
 		try {
 			const req = buildRequest();
@@ -466,8 +476,9 @@
 				clearJob('lm');
 				throw e;
 			}
-			// finished: a key kept from here for a dropped fetch is aged from now
-			saveLmJob({ id: jobId, lm_model: req.lm_model, finished: true });
+			// finished: a key kept from here for a dropped fetch is held to this
+			// form, and aged from now
+			markLmJobFinished({ id: jobId, lm_model: req.lm_model }, formNow());
 			const results = await jobResultJson(jobId);
 			clearJob('lm');
 			if (results.length > 0) {
@@ -509,7 +520,7 @@
 	// server groups by request and expands synth_batch_size for GPU batching.
 	// webui resolves seeds and predicts the expanded list for SongCard mapping.
 	async function synthesize() {
-		if (synthLocked) return;
+		if (pipelineLocked) return;
 		app.synthBusy = true;
 		try {
 			savePending();
@@ -562,9 +573,9 @@
 							app.format
 						)
 					: await synthSubmit(toSend, app.format);
-			// sent: a kept LM key -- a finished job whose result fetch failed --
-			// is not resumed into the form after the form has gone (#1344)
-			if (!app.lmBusy) clearJob('lm');
+			// sent: a finished LM job's kept result is not resumed over the form
+			// after the form has gone (#1344)
+			clearFinishedLmJob();
 			saveJob('synth', {
 				id: jobId,
 				name: baseName,
@@ -810,21 +821,21 @@
 	<div class="lm-row">
 		<button
 			type="button"
-			disabled={lmLocked}
+			disabled={pipelineLocked}
 			onclick={dice}
 			title="Pick a random example from ACE-Step sample prompts. Use Inspire next to complete missing fields."
 			>Dice</button
 		>
 		<button
 			type="button"
-			disabled={lmLocked}
+			disabled={pipelineLocked}
 			onclick={inspire}
 			title="Step 1: LM inference to generate metadata and lyrics from your caption. Next: Compose."
 			>Inspire</button
 		>
 		<button
 			type="button"
-			disabled={lmLocked}
+			disabled={pipelineLocked}
 			onclick={format}
 			title="Step 1: LM inference to format existing lyrics for better generation quality. Next: Compose."
 			>Format</button
@@ -928,7 +939,7 @@
 	<div class="action-row">
 		<button
 			type="button"
-			disabled={lmLocked}
+			disabled={pipelineLocked}
 			onclick={compose}
 			title="Step 2: LM inference to generate audio codes that drive the flow matching. Next: Synthesize."
 			>Compose</button
@@ -1191,7 +1202,7 @@
 	<div class="action-row">
 		<button
 			type="button"
-			disabled={synthLocked}
+			disabled={pipelineLocked}
 			onclick={synthesize}
 			title="Step 3: DiT flow matching + VAE decoding to synthesize audio from codes. No green indicators above (LM codes, Src audio, Timbre ref)? The DiT will hallucinate freely from your prompt: very creative, but unpredictable."
 			>Synthesize</button

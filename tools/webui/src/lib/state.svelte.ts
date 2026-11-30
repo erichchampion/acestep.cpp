@@ -1,5 +1,4 @@
 import type { AceRequest, AceProps, Song } from './types.js';
-import { clearJob } from './db.js';
 
 const STORAGE_KEY = 'ace';
 
@@ -88,10 +87,6 @@ export function setRequest(incoming: AceRequest) {
 	if (!incoming.vae) incoming.vae = app.request.vae;
 	if (incoming.use_cot_caption === undefined) incoming.use_cot_caption = true;
 	app.request = incoming;
-	// the form moved on: a kept LM job's result -- one whose fetch failed --
-	// is no longer resumed over it by a reload; a running one's own end
-	// writes the form, and clears its key itself (#1344)
-	if (!app.lmBusy) clearJob('lm');
 	app.srcRangeStart = incoming.repainting_start ?? null;
 	app.srcRangeEnd = incoming.repainting_end ?? null;
 }
