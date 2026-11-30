@@ -10,6 +10,8 @@
 
 // Samples per second, per channel: what the VAE decodes to and encodes from.
 inline constexpr int ACE_SAMPLE_RATE = 48000;
+// The engine's audio is interleaved stereo: two floats a sample.
+inline constexpr int ACE_AUDIO_CHANNELS = 2;
 
 // Samples per latent frame: the VAE's down- and upsampling (2x4x4x6x10).
 inline constexpr int ACE_LATENT_HOP = 1920;

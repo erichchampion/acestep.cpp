@@ -1,6 +1,8 @@
 #!/bin/bash
 # Generate 2 songs: LM produces 2 enriched requests (different codes/metas),
-# DiT renders them in a single GPU batch.
+# DiT renders them in a single GPU batch. A batch has one duration, so the
+# request sets it: a field it sets is kept in every LM output, while one it
+# leaves empty the LM fills per song.
 #
 # LM phase (lm_batch_size=2 in simple-batch.json):
 # simple-batch.json : simple-batch0.json, simple-batch1.json

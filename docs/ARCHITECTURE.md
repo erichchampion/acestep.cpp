@@ -210,7 +210,8 @@ cat > /tmp/request.json << 'EOF'
 {
     "caption": "Upbeat pop rock anthem with driving guitars and catchy hooks",
     "vocal_language": "fr",
-    "lm_batch_size": 2
+    "lm_batch_size": 2,
+    "duration": 90
 }
 EOF
 
@@ -227,11 +228,14 @@ EOF
 
 `lm_batch_size` controls how many songs the LM generates. User-provided
 fields are preserved in all outputs. Empty fields are filled independently
-per batch item, producing genuinely different songs.
+per batch item, producing genuinely different songs. Set `duration` for a
+batch you will synthesize as one: a text2music batch has one duration (below),
+and the LM fills an empty one per song.
 ace-synth takes all request files as CLI arguments and runs them in a
 single GPU batch. A batch shares its first request's settings, so its
 requests must agree in them: a batch that differs in one -- the steps,
-schedule, solver, models, output format and peak clip, or the region,
+schedule, solver, models, output format and peak clip, a text2music's
+duration, or the region,
 track and cover knobs of a task that reads them (a lego asking no region
 asks the whole song, whichever unset bounds it sends) -- is refused, naming
 the field. A text2music batch must not mix takes with codes and without:

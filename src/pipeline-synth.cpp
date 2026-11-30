@@ -1004,10 +1004,6 @@ static const char * shared_field_differs(const AceRequest & a,
     ACE_SHARED(repainting_start, task.reads_region && !region_unread)
     ACE_SHARED(repainting_end, task.reads_region && !region_unread)
     ACE_SHARED(track, task.reads_track)
-    if (!task.needs_source && !same_setting(ops_request_duration(a), ops_request_duration(b))) {
-        field = "duration";
-        return ACE_REFUSAL_DIFFERS_IN "duration: a batch runs as its first request's";
-    }
     // A text2music's codes are a take's own, but whether it has any is the
     // batch's: the first's set the instruction and the context for all
     // (run_text2music), so a take with codes and one without cannot share.
@@ -1017,6 +1013,12 @@ static const char * shared_field_differs(const AceRequest & a,
         return ACE_REFUSAL_DIFFERS_IN
             "audio_codes: some give codes and some none, and a batch runs as its "
             "first request's";
+    }
+    // After the codes' mix, so a batch that mixes codes and none is said as
+    // that, its more basic fault, and as the webui's check says it.
+    if (!task.needs_source && !same_setting(ops_request_duration(a), ops_request_duration(b))) {
+        field = "duration";
+        return ACE_REFUSAL_DIFFERS_IN "duration: a batch runs as its first request's";
     }
     ACE_SHARED(audio_cover_strength, task.cover_knobs)
     ACE_SHARED(cover_noise_strength, task.cover_knobs)
@@ -1119,8 +1121,9 @@ bool ace_synth_batch_refused(const AceRequest * reqs, int batch_n, AceSynthBatch
     // (s.rr): another's would run as the first's, unsaid -- two legos of two
     // tracks both as the first's, two repaints of two regions both the
     // first's. Refused, by the first field that differs (#1159). A take's own
-    // are allowed: its seed, caption, lyrics, metas and codes, its
-    // synth_batch_size and mp3_bitrate, and the LM's fields synth never reads.
+    // are allowed: its seed, caption, lyrics, metas but a text2music's
+    // duration (#1162) and codes, its synth_batch_size and mp3_bitrate, and
+    // the LM's fields synth never reads.
     const SynthTask & task = *find_synth_task(reqs[0].task_type);
     // Each request on its own first, so a fault of one is said as that, not
     // as a difference -- the first's too, so a tool answers it as it answers

@@ -506,7 +506,7 @@ static float wav_sanitize(float x) {
 
 // The stereo channels every WAV writer here writes, and the bytes of its
 // classic RIFF header, of which the RIFF size counts all but the first 8.
-inline constexpr int    WAV_CHANNELS     = 2;
+inline constexpr int    WAV_CHANNELS     = ACE_AUDIO_CHANNELS;
 inline constexpr size_t WAV_HEADER_BYTES = 44;
 
 // A stereo WAV's sample data in bytes, in size_t: an int's T * 2 * 4
