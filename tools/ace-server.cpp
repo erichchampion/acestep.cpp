@@ -1237,8 +1237,10 @@ static void handle_synth(const httplib::Request & req, httplib::Response & res) 
                     // whole decode (cadenza-audio #1173).
                     ref_interleaved = timbre_crop_samples(ref_interleaved, ref_len);
                     if (!ref_interleaved) {
-                        ref_len = 0;
-                        fprintf(stderr, "[Server] WARNING: out of memory holding ref_audio, ignoring\n");
+                        // as ace-synth: refused, not run without the
+                        // reference the request sent
+                        json_error(res, 500, "out of memory holding ref_audio");
+                        return;
                     }
                 } else if (fault == AceAudioFault::too_long) {
                     fprintf(stderr, "[Server] WARNING: ref_audio is too long to read (6.2 h most), ignoring\n");

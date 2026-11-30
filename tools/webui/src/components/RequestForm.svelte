@@ -256,30 +256,29 @@
 				});
 		}
 
-		// synth job, and any later jobs of its run (cadenza-audio #1162)
+		// synth job, and its run's compositions still to send, put back as
+		// pending (cadenza-audio #1162)
 		const synthJob = loadJob('synth');
-		if (synthJob) {
+		if (synthJob && !synthJob.id) {
+			// a run between two of its jobs: none to poll
+			clearJob('synth');
+			restorePending(synthJob.rest);
+		} else if (synthJob) {
 			app.synthBusy = true;
 			synthJobId = synthJob.id;
-			const cancels = app.synthCancels;
 			pollJob(synthJob.id)
 				.then(() => {
 					synthJobId = null;
 					return jobResultBlobs(synthJob.id);
 				})
 				.then(async ({ audios, latents }) => {
-					clearJob('synth');
 					await keepTakes(audios, latents, synthJob.tracks, synthJob);
 					app.songs = (await getAllSongs()).reverse();
-					if (synthJob.rest?.length) {
-						await runSynthGroups(synthJob.rest, runOfJob(synthJob), cancels);
-					}
 				})
-				.catch((e: unknown) => {
-					clearJob('synth');
-					toast(e instanceof Error ? e.message : String(e));
-				})
+				.catch(() => {})
 				.finally(() => {
+					clearJob('synth');
+					restorePending(synthJob.rest);
 					app.synthBusy = false;
 					synthJobId = null;
 				});
@@ -582,7 +581,7 @@
 			// the takes, for the song cards (#1175). Every group is built
 			// first, so a refusal sends none of them.
 			const groups = durationGroups(reqs, batchTask(app.request), knownTasks);
-			const batches: SynthBatch[] = [];
+			const batches: SynthGroup[] = [];
 			for (const indices of groups) {
 				const batch = buildSynthBatch(
 					indices.map((i) => reqs[i]),
@@ -597,7 +596,7 @@
 					toast(batch === NO_TAKES_CAP ? noTakesCapWords(propsSeen) : batch);
 					return;
 				}
-				batches.push(batch);
+				batches.push({ batch, pending: indices.map((i) => reqs[i]) });
 			}
 			await runSynthGroups(batches, runOfForm(), cancels, (g) => {
 				for (const i of groups[g]) made.add(i);
@@ -607,10 +606,14 @@
 		} finally {
 			if (usingPending && made.size > 0) {
 				// the compositions made leave pending; any a stopped run did
-				// not reach stay, to synthesize again, the first in the form
+				// not reach stay, to synthesize again. The form keeps the one
+				// it shows, edits and all, unless that one was made: then it
+				// shows the first left
+				const shown = app.pendingIndex;
 				app.pendingRequests = app.pendingRequests.filter((_, i) => !made.has(i));
-				if (app.pendingRequests.length > 0) loadPending(0);
-				else app.pendingIndex = 0;
+				if (app.pendingRequests.length === 0) app.pendingIndex = 0;
+				else if (made.has(shown)) loadPending(0);
+				else app.pendingIndex = [...Array(shown).keys()].filter((i) => !made.has(i)).length;
 			}
 			app.synthBusy = false;
 			synthJobId = null;
@@ -620,12 +623,21 @@
 	// what a synth run sends besides its requests, taken once, as Synthesize
 	// is pressed, so a later job is sent as the first was whatever the form
 	// does meanwhile (cadenza-audio #1162)
+	// one job of a run: its batch, and the pending compositions it makes
+	interface SynthGroup {
+		batch: SynthBatch;
+		pending: AceRequest[];
+	}
+
 	interface SynthRun {
 		name: string;
 		format: string;
 		variant: string;
 		srcSongId: number | null;
 		refSongId: number | null;
+		// whether the task reads its source card: one it doesn't, deleted
+		// meanwhile, stops nothing
+		readsSource: boolean;
 	}
 
 	function runOfForm(): SynthRun {
@@ -638,18 +650,23 @@
 			format: app.format,
 			variant: vm ? vm[1] : '',
 			srcSongId: app.srcSongId ?? null,
-			refSongId: app.refSongId ?? null
+			refSongId: app.refSongId ?? null,
+			readsSource: taskRow(knownTasks, batchTask(app.request))?.needs_source ?? true
 		};
 	}
 
-	function runOfJob(job: PendingJob): SynthRun {
-		return {
-			name: job.name,
-			format: job.format,
-			variant: job.variant,
-			srcSongId: job.srcSongId ?? null,
-			refSongId: job.refSongId ?? null
-		};
+	// a run's compositions still to send, from a key a reload found, put back
+	// as pending and said: a Synthesize sends them, and nothing is sent no
+	// one asked of this page -- another tab's run, a run left days ago
+	// (cadenza-audio #1162)
+	function restorePending(rest: AceRequest[] | undefined) {
+		if (!rest?.length) return;
+		const had = app.pendingRequests.length;
+		app.pendingRequests = [...app.pendingRequests, ...rest];
+		if (had === 0) loadPending(0);
+		toast(
+			`${rest.length} composition${rest.length === 1 ? '' : 's'} of another length ${rest.length === 1 ? 'was' : 'were'} not sent: Synthesize to make ${rest.length === 1 ? 'it' : 'them'}.`
+		);
 	}
 
 	// a job's takes, kept as songs; each new song's id set
@@ -687,18 +704,23 @@
 	}
 
 	// a run's jobs, one per group, in turn: each submitted, polled, and its
-	// takes kept, its key saved with the groups still to send, so a reload
-	// goes on with them. A Cancel stops the rest; a card the run sends that
-	// was deleted meanwhile stops it, said. `done` is told each group made.
+	// takes kept, its key saved with the compositions still to send, so a
+	// reload puts them back as pending -- between two jobs too, under a key
+	// with no job. A Cancel stops the rest; a card the run sends that was
+	// deleted meanwhile stops it, said. `done` is told each group made.
 	async function runSynthGroups(
-		groups: SynthBatch[],
+		groups: SynthGroup[],
 		run: SynthRun,
 		cancels: number,
 		done?: (group: number) => void
 	) {
-		for (const [g, { toSend, expanded }] of groups.entries()) {
-			// a Cancel pressed between two jobs stops the rest
+		const restAfter = (g: number) => groups.slice(g + 1).flatMap((x) => x.pending);
+		for (const [g, { batch }] of groups.entries()) {
+			const { toSend, expanded } = batch;
+			// a Cancel pressed between two jobs stops the rest, and leaves no
+			// key: what it stopped is still pending here
 			if (app.synthCancels !== cancels) {
+				clearJob('synth');
 				toast('Cancelled');
 				return;
 			}
@@ -706,8 +728,16 @@
 			const card = (id: number | null) => (id != null ? app.songs.find((s) => s.id === id) : null);
 			const srcSong = card(run.srcSongId);
 			const refSong = card(run.refSongId);
-			if ((run.srcSongId != null && !srcSong) || (run.refSongId != null && !refSong)) {
-				throw new Error('A card this synth sends was deleted: the rest of it was not sent.');
+			if (
+				(run.readsSource && run.srcSongId != null && !srcSong) ||
+				(run.refSongId != null && !refSong)
+			) {
+				clearJob('synth');
+				throw new Error(
+					g > 0
+						? 'A card this synth sends was deleted: the rest of it was not sent.'
+						: 'A card this synth sends was deleted: nothing was sent.'
+				);
 			}
 
 			// submit job, poll until done, fetch result. When the source song
@@ -733,6 +763,7 @@
 			// a Cancel pressed while it uploaded: stopped now, its id known, and
 			// no key left for a reload to resume
 			if (app.synthCancels !== cancels) {
+				clearJob('synth');
 				await cancelJob(jobId);
 				toast('Cancelled');
 				return;
@@ -744,7 +775,8 @@
 				task: r.task_type || 'text2music',
 				request: r
 			}));
-			saveJob('synth', { id: jobId, ...run, tracks, rest: groups.slice(g + 1) });
+			const job = { name: run.name, format: run.format, variant: run.variant };
+			saveJob('synth', { id: jobId, ...job, tracks, rest: restAfter(g) });
 			// as lmCall: a job that failed or was cancelled is none to resume
 			try {
 				await pollJob(jobId);
@@ -755,11 +787,16 @@
 			// done: a Cancel now has no job to stop
 			synthJobId = null;
 			const { audios, latents } = await jobResultBlobs(jobId);
-			clearJob('synth');
+			// kept, the key goes: to the next job's, or one with no job that
+			// holds what is still to send, or none
+			const rest = restAfter(g);
+			if (rest.length > 0) saveJob('synth', { id: '', ...job, tracks: [], rest });
+			else clearJob('synth');
 			// first take first, as the cards list them
 			app.songs.unshift(...(await keepTakes(audios, latents, tracks, run)).reverse());
 			done?.(g);
 		}
+		clearJob('synth');
 	}
 
 	function clearMetadata() {

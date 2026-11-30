@@ -487,11 +487,13 @@ export function batchMax(maxTakes: number | undefined, compositions: number): nu
 // requests in order, the groups in the order each duration first comes: a
 // text2music batch has one duration, and the server refuses one whose
 // requests differ in it (cadenza-audio #1162), so synthesize() sends a
-// /synth per group. Compared as the engine compares it, as a float; any
-// duration of 0 or less is the server's default, one group, not copied
-// here -- so an unset one and one set to the default go as two jobs. A task the table says works from a source runs at its source's
-// length whatever its duration says: one group. So is a task no row is
-// listed for, the server's to judge.
+// /synth per group. Compared as the engine compares it, as a float. Any
+// duration of 0 or less is the server's default, one group: the default's
+// value is the engine's, which /props does not give, so an unset one and one
+// set to it go as two jobs rather than a copy of it be kept here. A task the
+// table says works from a source runs at its source's length whatever its
+// duration says: one group. So is a task no row is listed for, the
+// server's to judge.
 export function durationGroups(
 	pending: AceRequest[],
 	task: string,

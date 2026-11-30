@@ -72,16 +72,23 @@ export interface PendingJob {
 		task: string;
 		request: AceRequest;
 	}>;
-	// a synth run's later jobs, one per duration, for a reload to go on with,
-	// and the cards it sends as source and reference (cadenza-audio #1162)
-	rest?: Array<{ toSend: AceRequest[]; expanded: AceRequest[] }>;
-	srcSongId?: number | null;
-	refSongId?: number | null;
+	// a synth run's compositions still to send, its later durations' requests
+	// as sent, which a reload puts back as pending rather than sends: no job
+	// is started that no one asked of this page (cadenza-audio #1162)
+	rest?: AceRequest[];
 }
 
-export function saveJob(key: string, job: PendingJob | string) {
+// false when storage is full or blocked: the job runs on, unsaved, and a
+// reload has no key to resume (cadenza-audio #1162)
+export function saveJob(key: string, job: PendingJob | string): boolean {
 	const val = typeof job === 'string' ? job : JSON.stringify(job);
-	localStorage.setItem('ace-job-' + key, val);
+	try {
+		localStorage.setItem('ace-job-' + key, val);
+		return true;
+	} catch (e) {
+		console.warn('ace: could not save the job', e);
+		return false;
+	}
 }
 
 export function loadJob(key: string): PendingJob | null {
