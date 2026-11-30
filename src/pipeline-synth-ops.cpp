@@ -1215,7 +1215,7 @@ static int ops_latent_edges(VAEGGML * vae, const AceSynth * ctx, SynthState & s,
         for (int ch = 0; ch < 2; ch++) {
             float * pred = audio + (size_t) ch * T_audio;
             for (int si = a; si < b; si++) {
-                const float w  = (b - a) > 0 ? (si - a + 0.5f) / (float) (b - a) : 1.0f;
+                const float w  = (b - a) > 0 ? ((float) (si - a) + 0.5f) / (float) (b - a) : 1.0f;
                 const float sv = src(k, ch, si);
                 const float f  = from_src ? sv : pred[si];
                 const float tv = to_src ? sv : pred[si];
