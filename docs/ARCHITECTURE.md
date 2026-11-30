@@ -704,6 +704,8 @@ Empty string keeps the currently loaded DiT, or loads the first available one.
 **`lm_model`** (string, default `""`)
 LM model filename to use for /lm and /understand (e.g. `"acestep-5Hz-lm-4B-Q8_0.gguf"`).
 Empty string keeps the currently loaded LM, or loads the first available one.
+The results of /lm and /understand name the LM that wrote them here, so an
+empty one comes back as the one it resolved to (cadenza-audio #1344).
 
 **`adapter`** (string, default `""`)
 Adapter name from the `--adapters` directory (e.g. `"singer-v2.safetensors"`

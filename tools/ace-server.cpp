@@ -772,11 +772,16 @@ static void lm_worker(std::shared_ptr<Job> job, AceRequest ace_req, int lm_batch
         g_loaded_lm.clear();
     }
 
-    // serialize output as a JSON array
+    // serialize output as a JSON array, each result naming the LM that wrote
+    // it: a request that asked none ran on the one resolve_name chose, which
+    // the client can't know (cadenza-audio #1344)
     std::string body = "[";
     for (int i = 0; i < lm_batch_size; i++) {
         if (i > 0) {
             body += ",";
+        }
+        if (out[i].lm_model.empty()) {
+            out[i].lm_model = lm_name;
         }
         body += request_to_json(&out[i]);
     }
@@ -791,7 +796,8 @@ static void lm_worker(std::shared_ptr<Job> job, AceRequest ace_req, int lm_batch
 // POST /lm
 // accepts: AceRequest JSON (lm_mode in the body selects the generation mode).
 // returns: JSON {"id":"N"} immediately. result is a JSON array of enriched
-// AceRequests (lm_batch_size controls count).
+// AceRequests (lm_batch_size controls count), each naming in lm_model the LM
+// that wrote it -- the one an empty lm_model resolved to.
 // modes (AceRequest.lm_mode):
 //   generate  metadata + lyrics + audio_codes  (full composer pass)
 //   inspire   metadata + lyrics                (audio_codes stays empty)
@@ -1382,6 +1388,10 @@ static void understand_worker(std::shared_ptr<Job> job,
     // Which window a windowed result holds (#1149): its codes' first and
     // count among the whole's, a key the request parser ignores, built as
     // the request's own (#1179).
+    // The LM that heard it, named as /lm's results name theirs (#1344).
+    if (out.lm_model.empty()) {
+        out.lm_model = lm_name;
+    }
     std::string json_part = "[" + request_to_json(&out, true, ace_understand_window_json(call)) + "]";
     job->result_body      = multipart_build_json_latent(json_part, captured_latent, captured_T_latent);
     job->result_mime      = MULTIPART_MIME;
