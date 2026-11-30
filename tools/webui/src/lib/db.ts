@@ -117,8 +117,9 @@ export interface LmJob {
 
 // what a saved LM job's key holds beside the job: once the job has finished
 // -- its key kept for a result fetch that failed -- the time it finished and
-// the form as it was then. A running job's key is its tab's alone: nothing
-// else clears it, so another tab's form or synth never drops it.
+// the form's content as it was then. A call marks or clears the key only
+// while it holds the call's own job, so another tab's call -- the key is
+// one for every tab -- never marks or clears this one's.
 interface KeptLmJob extends LmJob {
 	finished?: boolean;
 	saved?: number;
@@ -146,19 +147,36 @@ function keptLmJob(): KeptLmJob | null {
 	};
 }
 
+// a write the page goes on past should storage be full or blocked, as the
+// form's own save does: a key not kept is a resume not offered, never a
+// result not fetched (#1344)
+function keep(job: KeptLmJob) {
+	try {
+		localStorage.setItem('ace-job-lm', JSON.stringify(job));
+	} catch {
+		// full or blocked
+	}
+}
+
 // a job sent: its key, running
 export function saveLmJob(job: LmJob) {
-	localStorage.setItem('ace-job-lm', JSON.stringify(job));
+	keep(job);
 }
 
 // a job finished, its result still to be read: its key kept with the time
 // and `form`, the form's content as it is now, for loadLmJob to hold a
 // resume to
+// -- unless the key holds another job, or this one already finished, whose
+// time and form a resume keeps rather than re-stamps
 export function markLmJobFinished(job: LmJob, form: string) {
-	localStorage.setItem(
-		'ace-job-lm',
-		JSON.stringify({ ...job, finished: true, saved: Date.now(), form })
-	);
+	const kept = keptLmJob();
+	if (kept?.id !== job.id || kept.finished) return;
+	keep({ ...job, finished: true, saved: Date.now(), form });
+}
+
+// the key cleared, while it holds job `id`: a call's own end clears its own
+export function clearLmJob(id: string) {
+	if (keptLmJob()?.id === id) clearJob('lm');
 }
 
 // the saved LM job to resume into `form`, the form's content now, or none.
