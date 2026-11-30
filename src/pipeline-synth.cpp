@@ -1227,7 +1227,9 @@ static AceSynthJob * run_task(AceSynth *             ctx,
     // Refused before the job is made: a batch the batch rule refuses -- an
     // unknown task, mixed tasks, a request short of its caption, a region
     // bound that is no number for a task that reads one (the table's
-    // reads_region: the engine's one check of it, #1150); the rule the tools
+    // reads_region: the engine's one check of it, #1150), a repaint's own
+    // inverted region and a length its duration or codes set past the most
+    // (#1193), a setting the batch shares that differs; the rule the tools
     // ask too (#1123) -- and a task that works from a source given none
     // (the table's needs_source). A task that takes no source given one is
     // warned of.

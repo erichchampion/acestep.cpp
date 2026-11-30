@@ -2278,8 +2278,10 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         r.seed      = 1;
         r.task_type = "text2music";
         AceSynthBatchRefusal why;
+        const int            before = ace_test_batch_refusals();
         AceSynthJob * job = ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 1, {}, nullptr, &why);
-        if (job || why.request != -1 || !why.reason || strcmp(why.reason, kAceRefusalLengthTooLong)) {
+        if (job || ace_test_batch_refusals() != before + 1 || why.request != -1 || !why.reason ||
+            strcmp(why.reason, kAceRefusalLengthTooLong)) {
             fprintf(stderr, "[Test] FAIL: a text2music of %.0f s was not refused for its length (%s)\n", r.duration,
                     why.reason ? why.reason : "no reason");
             rc = 1;

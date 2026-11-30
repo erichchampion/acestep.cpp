@@ -412,10 +412,15 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s) {
     if (frames_past_run_most(s.T) || (test_most > 0 && s.T > test_most)) {
         fprintf(stderr, "[Resolve-T] ERROR: T=%d exceeds silence_latent max %d, skipping\n", s.T,
                 test_most > 0 && test_most < ACE_MAX_LATENT_FRAMES ? test_most : ACE_MAX_LATENT_FRAMES);
-        // Named by the take whose codes set it, if codes did -- not a source,
-        // whose length is the batch's (#1193).
-        const bool by_codes = !(s.use_source_context && s.have_cover) && s.have_codes;
-        synth_refuse(s, kAceRefusalLengthTooLong, by_codes ? s.max_codes_request : -1);
+        // A length the source set -- its encode kept frames past what its
+        // samples were held to -- is the source's, said as that, the batch's;
+        // else named by the take whose codes set it, if codes did (#1193).
+        const bool by_source = s.use_source_context && s.have_cover;
+        if (by_source) {
+            synth_refuse(s, kAceRefusalSourceTooLong);
+        } else {
+            synth_refuse(s, kAceRefusalLengthTooLong, s.have_codes ? s.max_codes_request : -1);
+        }
         return -1;
     }
 
