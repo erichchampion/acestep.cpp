@@ -9,7 +9,9 @@
 
 // One of a run's inputs as its caller gave it: audio (len samples a channel)
 // or latents (T_latent frames), either, both or neither (#1057). The ops
-// that encode a source or a reference take it whole (#1093).
+// that encode a source take it whole (#1093); a reference's timbre encode
+// reads three segments of it, a shorter one repeated to them first
+// (timbre_crop, #1147, #1172).
 struct SynthInput {
     const float * audio    = nullptr;
     int           len      = 0;
