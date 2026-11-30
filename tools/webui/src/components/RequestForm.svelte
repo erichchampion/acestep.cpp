@@ -27,6 +27,8 @@
 		markLmJobFinished,
 		clearFinishedLmJob,
 		clearLmJob,
+		startTabBeat,
+		scansCutOff,
 		type PendingJob
 	} from '../lib/db.js';
 	import {
@@ -220,6 +222,16 @@
 
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
+		// this tab's beat, which says its job keys are a live tab's (#1344)
+		startTabBeat();
+		// an understand this tab's reload cut off: its card never hears its
+		// result, so it is stopped, not left holding the LM unseen (#1344)
+		const cutOff = scansCutOff();
+		if (cutOff.length > 0) {
+			Promise.all(cutOff.map((id) => cancelJob(id).catch(() => {}))).then(() =>
+				toast('A song analysis the reload cut off was stopped: analyse it again.')
+			);
+		}
 		// LM job, its results recorded with the model it was sent with
 		const lmJob = loadLmJob(formNow());
 		if (lmJob) {

@@ -13,7 +13,7 @@
 		TriangleAlert
 	} from '@lucide/svelte';
 	import { app, formBusy, setRequest, toast } from '../lib/state.svelte.js';
-	import { deleteSong } from '../lib/db.js';
+	import { deleteSong, scanStarted, scanEnded } from '../lib/db.js';
 	import {
 		understandSubmit,
 		vaeEncode,
@@ -219,6 +219,8 @@
 			);
 			understandJob = jobId;
 			app.understandJobs = [...app.understandJobs, jobId];
+			// kept for this tab, so a reload that cuts it off stops it (#1344)
+			scanStarted(jobId);
 			// a Cancel pressed while it uploaded: stopped now, its id known
 			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
 			await pollJob(jobId);
@@ -269,6 +271,7 @@
 			app.scans--;
 			const done = understandJob;
 			app.understandJobs = app.understandJobs.filter((id) => id !== done);
+			if (done) scanEnded(done);
 			understandJob = null;
 		}
 	}

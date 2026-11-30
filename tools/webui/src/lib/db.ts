@@ -57,6 +57,68 @@ export function deleteSong(id: number): Promise<void> {
 	return tx('readwrite', (s) => s.delete(id)) as Promise<void>;
 }
 
+// The tab a job key is its own: localStorage, where the LM and synth keys
+// live, is every tab's, so a key says which tab sent its job and that tab
+// beats while it is open. A load resumes a key that is its own tab's (a
+// reload keeps the tab's id, in sessionStorage) or one whose tab has gone
+// quiet -- closed -- and leaves a live tab's alone, which would otherwise
+// keep its takes twice and write its pending requests over this tab's
+// (cadenza-audio #1344).
+const TAB_ID_KEY = 'ace-tab';
+const TAB_BEAT_PREFIX = 'ace-tab-beat-';
+export const TAB_BEAT_MS = 5_000;
+// a tab silent for three beats is gone
+export const TAB_QUIET_MS = 3 * TAB_BEAT_MS;
+
+let ownTab: string | null = null;
+function tabId(): string {
+	if (ownTab) return ownTab;
+	try {
+		ownTab = sessionStorage.getItem(TAB_ID_KEY);
+		if (!ownTab) {
+			ownTab = crypto.randomUUID();
+			sessionStorage.setItem(TAB_ID_KEY, ownTab);
+		}
+	} catch {
+		ownTab = ownTab ?? crypto.randomUUID();
+	}
+	return ownTab;
+}
+
+function beat() {
+	try {
+		localStorage.setItem(TAB_BEAT_PREFIX + tabId(), String(Date.now()));
+	} catch {
+		// full or blocked: the keys this tab saves read as a quiet tab's
+	}
+}
+
+// start this tab's beat, for as long as the page is open; a page that goes
+// says so at once
+export function startTabBeat() {
+	beat();
+	setInterval(beat, TAB_BEAT_MS);
+	addEventListener('pagehide', () => {
+		try {
+			localStorage.removeItem(TAB_BEAT_PREFIX + tabId());
+		} catch {
+			// blocked
+		}
+	});
+}
+
+// whether a key saved by tab `owner` is this tab's to resume: its own, one
+// saved before keys said a tab, or a tab no longer beating
+function resumesHere(owner: unknown): boolean {
+	if (typeof owner !== 'string' || owner === tabId()) return true;
+	try {
+		const last = Number(localStorage.getItem(TAB_BEAT_PREFIX + owner));
+		return !(Date.now() - last < TAB_QUIET_MS);
+	} catch {
+		return true;
+	}
+}
+
 // pending jobs: saved before polling starts, cleared on completion.
 // stores the job ID and track metadata for proper SongCard creation.
 
@@ -76,12 +138,14 @@ export interface PendingJob {
 	// as sent, which a reload puts back as pending rather than sends: no job
 	// is started that no one asked of this page (cadenza-audio #1162)
 	rest?: AceRequest[];
+	// the tab that sent it (resumesHere)
+	owner?: string;
 }
 
 // false when storage is full or blocked: the job runs on, unsaved, and a
 // reload has no key to resume (cadenza-audio #1162)
 export function saveJob(key: string, job: PendingJob | string): boolean {
-	const val = typeof job === 'string' ? job : JSON.stringify(job);
+	const val = typeof job === 'string' ? job : JSON.stringify({ ...job, owner: tabId() });
 	try {
 		localStorage.setItem('ace-job-' + key, val);
 		return true;
@@ -91,11 +155,14 @@ export function saveJob(key: string, job: PendingJob | string): boolean {
 	}
 }
 
+// the saved job to resume, or none -- none for another live tab's, whose key
+// is left for it
 export function loadJob(key: string): PendingJob | null {
 	const raw = localStorage.getItem('ace-job-' + key);
 	if (!raw) return null;
 	try {
-		return JSON.parse(raw);
+		const job = JSON.parse(raw);
+		return resumesHere(job?.owner) ? job : null;
 	} catch {
 		return null;
 	}
@@ -136,6 +203,7 @@ interface KeptLmJob extends LmJob {
 	finished?: boolean;
 	saved?: number;
 	form?: string;
+	owner?: string;
 }
 
 function keptLmJob(): KeptLmJob | null {
@@ -155,7 +223,8 @@ function keptLmJob(): KeptLmJob | null {
 		lm_model: typeof job.lm_model === 'string' ? job.lm_model : undefined,
 		finished: job.finished === true,
 		saved: typeof job.saved === 'number' ? job.saved : undefined,
-		form: typeof job.form === 'string' ? job.form : undefined
+		form: typeof job.form === 'string' ? job.form : undefined,
+		owner: typeof job.owner === 'string' ? job.owner : undefined
 	};
 }
 
@@ -164,7 +233,7 @@ function keptLmJob(): KeptLmJob | null {
 // result not fetched (#1344)
 function keep(job: KeptLmJob) {
 	try {
-		localStorage.setItem('ace-job-lm', JSON.stringify(job));
+		localStorage.setItem('ace-job-lm', JSON.stringify({ ...job, owner: tabId() }));
 	} catch {
 		// full or blocked
 	}
@@ -203,6 +272,8 @@ export function loadLmJob(form: string): LmJob | null {
 		clearJob('lm');
 		return null;
 	}
+	// another live tab's call: left for it
+	if (!resumesHere(job.owner)) return null;
 	if (job.finished && (job.form !== form || !lmJobFresh(job.saved, Date.now()))) {
 		clearJob('lm');
 		return null;
@@ -214,4 +285,43 @@ export function loadLmJob(form: string): LmJob | null {
 // after the form has gone; a running job's key, another tab's, is left
 export function clearFinishedLmJob() {
 	if (keptLmJob()?.finished) clearJob('lm');
+}
+
+// This tab's understands while they run, in sessionStorage -- the tab's own,
+// kept through a reload -- so a reload that cuts one off can stop it rather
+// than leave it running unseen, holding the LM and queueing what comes next
+// behind it (cadenza-audio #1344).
+const SCANS_KEY = 'ace-scans';
+
+function scans(): string[] {
+	try {
+		const ids = JSON.parse(sessionStorage.getItem(SCANS_KEY) ?? '[]');
+		return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+	} catch {
+		return [];
+	}
+}
+
+function keepScans(ids: string[]) {
+	try {
+		if (ids.length > 0) sessionStorage.setItem(SCANS_KEY, JSON.stringify(ids));
+		else sessionStorage.removeItem(SCANS_KEY);
+	} catch {
+		// full or blocked: a reload then finds none to stop
+	}
+}
+
+export function scanStarted(id: string) {
+	keepScans([...scans(), id]);
+}
+
+export function scanEnded(id: string) {
+	keepScans(scans().filter((s) => s !== id));
+}
+
+// the understands a reload cut off, cleared: for the load to stop
+export function scansCutOff(): string[] {
+	const ids = scans();
+	keepScans([]);
+	return ids;
 }
