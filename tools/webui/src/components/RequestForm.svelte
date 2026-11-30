@@ -198,11 +198,13 @@
 	// this tab's synth -- so a reload that resumed both stops the one asked
 	// (#1344)
 	async function cancelLm() {
+		app.lmCancels++;
 		const ids = [lmJobId, ...app.understandJobs].filter((id): id is string => id != null);
 		await Promise.all(ids.map((id) => cancelJob(id).catch(() => {})));
 	}
 
 	async function cancelSynth() {
+		app.synthCancels++;
 		if (synthJobId) await cancelJob(synthJobId).catch(() => {});
 	}
 
@@ -282,7 +284,6 @@
 				})
 				.finally(() => {
 					app.synthBusy = false;
-					synthJobId = null;
 					synthJobId = null;
 				});
 		}
@@ -391,7 +392,9 @@
 		};
 		song.id = await putSong(song);
 		app.songs.unshift(song);
-		app.name = name;
+		// the form's name, unless an LM call or an understand took the form
+		// meanwhile (#1344)
+		if (!formBusy()) app.name = name;
 		toast('Opened: ' + name, 4000, true);
 	}
 
@@ -430,7 +433,9 @@
 			};
 			song.id = await putSong(song);
 			app.songs.unshift(song);
-			app.name = name;
+			// the form's name, unless an LM call or an understand took the form
+			// during the decode (#1344)
+			if (!formBusy()) app.name = name;
 			toast('Opened: ' + name, 4000, true);
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
@@ -465,7 +470,7 @@
 
 	// switch to a different pending composition (saves current edits first)
 	function switchPending(delta: number) {
-		if (formBusy()) return;
+		if (formBusy() || app.synthBusy) return;
 		const next = app.pendingIndex + delta;
 		if (next < 0 || next >= app.pendingRequests.length) return;
 		savePending();
@@ -476,11 +481,14 @@
 	async function lmCall(fn: (req: AceRequest) => Promise<string>) {
 		if (pipelineLocked) return;
 		app.lmBusy = true;
+		const cancels = app.lmCancels;
 		try {
 			const req = buildRequest();
 			req.audio_codes = '';
 			const jobId = await fn(req);
 			lmJobId = jobId;
+			// a Cancel pressed while it was sent: stopped now, its id known
+			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
 			saveLmJob({ id: jobId, lm_model: req.lm_model });
 			// a job that failed or was cancelled is none to resume; one that
 			// finished keeps its key until its result is read, so a fetch
@@ -538,6 +546,7 @@
 	async function synthesize() {
 		if (pipelineLocked) return;
 		app.synthBusy = true;
+		const cancels = app.synthCancels;
 		try {
 			savePending();
 			const reqs: AceRequest[] =
@@ -593,6 +602,8 @@
 			// after the form has gone (#1344)
 			clearFinishedLmJob();
 			synthJobId = jobId;
+			// a Cancel pressed while it uploaded: stopped now, its id known
+			if (app.synthCancels !== cancels) await cancelJob(jobId).catch(() => {});
 			saveJob('synth', {
 				id: jobId,
 				name: baseName,
@@ -634,24 +645,29 @@
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			app.synthBusy = false;
+			synthJobId = null;
 		}
 	}
 
 	function clearMetadata() {
+		if (formBusy()) return;
 		clearSection(app.request, 'metadata');
 	}
 
 	function clearFlowMatching() {
+		if (formBusy()) return;
 		clearSection(app.request, 'flow');
 		app.srcRangeStart = null;
 		app.srcRangeEnd = null;
 	}
 
 	function clearAdvanced() {
+		if (formBusy()) return;
 		clearSection(app.request, 'advanced');
 	}
 
 	function clearAdvancedLm() {
+		if (formBusy()) return;
 		clearSection(app.request, 'lm');
 	}
 
@@ -791,6 +807,7 @@
 		<button
 			type="button"
 			class="clear-btn"
+			disabled={formBusy()}
 			title="Clear metadata"
 			onclick={clearMetadata}
 			aria-label="Clear metadata"
@@ -866,6 +883,7 @@
 		<button
 			type="button"
 			class="clear-btn details-clear"
+			disabled={formBusy()}
 			title="Clear advanced LM"
 			onclick={clearAdvancedLm}
 			aria-label="Clear advanced LM"
@@ -939,7 +957,7 @@
 			<button
 				type="button"
 				class="nav-btn"
-				disabled={formBusy()}
+				disabled={formBusy() || app.synthBusy}
 				onclick={() => switchPending(-1)}
 				title="Previous pending variation">&lt;</button
 			>
@@ -950,7 +968,7 @@
 			<button
 				type="button"
 				class="nav-btn"
-				disabled={formBusy()}
+				disabled={formBusy() || app.synthBusy}
 				onclick={() => switchPending(1)}
 				title="Next pending variation">&gt;</button
 			>
@@ -1014,6 +1032,7 @@
 		<button
 			type="button"
 			class="clear-btn details-clear"
+			disabled={formBusy()}
 			title="Clear flow matching parameters"
 			onclick={clearFlowMatching}
 			aria-label="Clear flow matching parameters"
@@ -1092,6 +1111,7 @@
 		<button
 			type="button"
 			class="clear-btn details-clear"
+			disabled={formBusy()}
 			title="Clear advanced and post-processing"
 			onclick={clearAdvanced}
 			aria-label="Clear advanced and post-processing"

@@ -19,7 +19,8 @@
 		vaeEncode,
 		pollJob,
 		jobResultUnderstand,
-		jobResultLatents
+		jobResultLatents,
+		cancelJob
 	} from '../lib/api.js';
 	import { putSong, clearFinishedLmJob } from '../lib/db.js';
 	import type { AceRequest, AceTaskInfo, Song } from '../lib/types.js';
@@ -205,6 +206,7 @@
 		if (understanding || app.scans > 0 || app.lmBusy || app.synthBusy) return;
 		understanding = true;
 		app.scans++;
+		const cancels = app.lmCancels;
 		// the LM model this understand is sent with: the form may move on
 		// while it runs, and the result's echo may name none (#1182)
 		const asked = { caption: '', lm_model: app.request.lm_model } as AceRequest;
@@ -217,8 +219,13 @@
 			);
 			understandJob = jobId;
 			app.understandJobs = [...app.understandJobs, jobId];
+			// a Cancel pressed while it uploaded: stopped now, its id known
+			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
 			await pollJob(jobId);
 			const { requests, latents } = await jobResultUnderstand(jobId);
+			// the card deleted meanwhile: neither brought back nor read into the
+			// form (#1344)
+			if (!app.songs.some((s) => s.id === song.id)) return;
 			if (song.id != null) {
 				const useNewRequest = requests.length > 0 && !song.request.caption;
 				// the understood content, with the card's own settings, not the

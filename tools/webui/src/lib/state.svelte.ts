@@ -66,7 +66,12 @@ export const app = $state({
 	scans: 0,
 	// the server's jobs for the understands song cards run, by id, for the
 	// LM row's Cancel to stop (cadenza-audio #1344)
-	understandJobs: [] as string[]
+	understandJobs: [] as string[],
+	// a count of Cancels pressed, by row: a call notes it as it starts, and
+	// one pressed before its job had an id -- while its request uploads --
+	// cancels the job the moment the id comes (#1344)
+	lmCancels: 0,
+	synthCancels: 0
 });
 
 let toastTimer = 0;
@@ -148,9 +153,11 @@ $effect.root(() => {
 });
 
 // an LM call or a card's understand runs: each writes the form and the
-// pending requests as it ends, so what else writes them -- a card's Edit
-// prompt, Open, Reset, the pending switch -- waits, rather than be written
-// over a moment later (cadenza-audio #1344). A synth writes neither.
+// pending requests as it ends, so what else writes the form -- a card's
+// Edit prompt, Open, Reset, a section's Clear, the pending switch --
+// waits, rather than be written over a moment later (cadenza-audio
+// #1344). A synth leaves the form, but clears the pending requests as it
+// ends, so the pending switch waits for one too.
 export function formBusy(): boolean {
 	return app.lmBusy || app.scans > 0;
 }
