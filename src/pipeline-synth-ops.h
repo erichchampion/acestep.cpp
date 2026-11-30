@@ -74,6 +74,15 @@ inline constexpr int ACE_TIMBRE_SEGMENT_FRAMES  = ACE_TIMBRE_SEGMENT_SAMPLES / A
 inline constexpr int ACE_TIMBRE_SEGMENTS        = 3;
 inline constexpr int ACE_TIMBRE_READ_SAMPLES    = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_SAMPLES;
 
+// A reference's interleaved stereo samples, malloc'd, cut to what its timbre
+// encode reads (timbre_crop at ACE_TIMBRE_SEGMENT_SAMPLES): `in` is freed and
+// the crop returned, with `len` its samples -- ACE_TIMBRE_READ_SAMPLES -- or
+// `in` returned as it was when it is read whole. The encode then reads the
+// crop whole, so a take is the same as from the whole reference. For the
+// tools, so a job holds 30 s of a reference, not an hour's decode
+// (cadenza-audio #1173). NULL, with `in` freed, if the crop can't be had.
+float * timbre_crop_samples(float * in, int & len);
+
 // Encode timbre from the reference: its latents when given, else its audio
 // via VAE, else silence, either cropped by timbre_crop first. Sets
 // s.timbre_feats and s.S_ref_timbre.

@@ -8,6 +8,7 @@
 #include "audio-io.h"
 #include "model-registry.h"
 #include "model-store.h"
+#include "pipeline-synth-ops.h"
 #include "pipeline-synth.h"
 #include "request.h"
 #include "synth-batch-runner.h"
@@ -288,6 +289,14 @@ static int synth_main(int argc, char ** argv) {
         ref_interleaved = audio_planar_to_interleaved(planar, T_audio);
         free(planar);
         ref_len = T_audio;
+        // Held as what the timbre encode reads, not the whole decode
+        // (cadenza-audio #1173).
+        ref_interleaved = ref_interleaved ? timbre_crop_samples(ref_interleaved, ref_len) : nullptr;
+        if (!ref_interleaved) {
+            fprintf(stderr, "[Ace-Synth] FATAL: out of memory reading --ref-audio %s\n", ref_audio_path);
+            free(src_interleaved);
+            return 1;
+        }
     }
 
     // Local store with the default STRICT policy: at most one GPU module

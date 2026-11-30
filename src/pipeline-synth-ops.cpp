@@ -457,6 +457,21 @@ bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float>
     return true;
 }
 
+float * timbre_crop_samples(float * in, int & len) {
+    std::vector<float> cropped;
+    if (!timbre_crop(in, len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, cropped)) {
+        return in;
+    }
+    free(in);
+    float * out = (float *) malloc(cropped.size() * sizeof(float));
+    if (!out) {
+        return nullptr;
+    }
+    std::copy(cropped.begin(), cropped.end(), out);
+    len = ACE_TIMBRE_READ_SAMPLES;
+    return out;
+}
+
 static std::atomic<int>   g_test_last_timbre_frames{ -1 };
 static std::atomic<float> g_test_last_timbre_heads[ACE_TIMBRE_SEGMENTS] = { NAN, NAN, NAN };
 
