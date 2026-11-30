@@ -192,9 +192,10 @@
 	// keep their "always create a new card" contract; only understand
 	// touches an existing card and only the very one it analyzed.
 	async function scan() {
-		// an LM call writes the form and the pending requests as it ends, as
-		// this does: one waits for the other (#1344)
-		if (scanning || app.lmBusy) return;
+		// an LM call and another card's understand write the form and the
+		// pending requests as they end, as this does, and a synth clears the
+		// pending requests: one waits for the other (#1344)
+		if (scanning || app.scans > 0 || app.lmBusy || app.synthBusy) return;
 		scanning = true;
 		app.scans++;
 		// the LM model this understand is sent with: the form may move on
@@ -379,7 +380,12 @@
 			onSelect: downloadLatents,
 			disabled: !song.latents
 		},
-		{ icon: Ear, label: 'LM understand', onSelect: scan, disabled: scanning || app.lmBusy },
+		{
+			icon: Ear,
+			label: 'LM understand',
+			onSelect: scan,
+			disabled: app.scans > 0 || app.lmBusy || app.synthBusy
+		},
 		{ icon: Trash2, label: 'Delete this track', onSelect: () => (confirmDeleteOpen = true) },
 		{
 			icon: TriangleAlert,

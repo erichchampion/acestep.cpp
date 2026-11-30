@@ -1,4 +1,5 @@
 import type { AceRequest, AceProps, Song } from './types.js';
+import { clearJob } from './db.js';
 
 const STORAGE_KEY = 'ace';
 
@@ -57,10 +58,12 @@ export const app = $state({
 	srcSongId: null as number | null,
 	srcRangeStart: null as number | null,
 	srcRangeEnd: null as number | null,
-	// an LM call the form runs, and the understands song cards run: both
-	// write the form and the pending requests when they end, so neither
-	// starts while the other runs (cadenza-audio #1344). Not saved.
+	// what writes the form or the pending requests as it ends -- an LM call
+	// the form runs, the understands song cards run, a synth, which clears
+	// the pending requests -- so none starts while another runs
+	// (cadenza-audio #1344). Not saved.
 	lmBusy: false,
+	synthBusy: false,
 	scans: 0
 });
 
@@ -85,6 +88,10 @@ export function setRequest(incoming: AceRequest) {
 	if (!incoming.vae) incoming.vae = app.request.vae;
 	if (incoming.use_cot_caption === undefined) incoming.use_cot_caption = true;
 	app.request = incoming;
+	// the form moved on: a kept LM job's result -- one whose fetch failed --
+	// is no longer resumed over it by a reload; a running one's own end
+	// writes the form, and clears its key itself (#1344)
+	if (!app.lmBusy) clearJob('lm');
 	app.srcRangeStart = incoming.repainting_start ?? null;
 	app.srcRangeEnd = incoming.repainting_end ?? null;
 }

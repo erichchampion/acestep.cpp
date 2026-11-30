@@ -60,11 +60,13 @@
 	import Dialog from './Dialog.svelte';
 	import DialogButton from './DialogButton.svelte';
 
-	let busySynth = $state(false);
-	let busy = $derived(app.lmBusy || busySynth);
+	let busy = $derived(app.lmBusy || app.synthBusy);
 	// what writes the form and the pending requests -- an LM call, Dice --
 	// waits for a card's understand too, which writes them as it ends (#1344)
 	let lmLocked = $derived(busy || app.scans > 0);
+	// a synth clears the pending requests as it ends, which a card's
+	// understand writes: it waits for one too (#1344)
+	let synthLocked = $derived(busy || app.scans > 0);
 	let fileInput: HTMLInputElement;
 	let saveFormatOpen = $state(false);
 
@@ -184,7 +186,7 @@
 	// cancel the active pipeline job
 	async function cancelPipeline() {
 		try {
-			if (busySynth) {
+			if (app.synthBusy) {
 				const synthId = loadJobId('synth');
 				if (synthId) await cancelJob(synthId);
 			} else if (app.lmBusy) {
@@ -227,7 +229,7 @@
 		// synth job
 		const synthJob = loadJob('synth');
 		if (synthJob) {
-			busySynth = true;
+			app.synthBusy = true;
 			pollJob(synthJob.id)
 				.then(() => jobResultBlobs(synthJob.id))
 				.then(async ({ audios, latents }) => {
@@ -260,7 +262,7 @@
 					clearJob('synth');
 				})
 				.finally(() => {
-					busySynth = false;
+					app.synthBusy = false;
 				});
 		}
 	});
@@ -464,6 +466,8 @@
 				clearJob('lm');
 				throw e;
 			}
+			// finished: a key kept from here for a dropped fetch is aged from now
+			saveLmJob({ id: jobId, lm_model: req.lm_model, finished: true });
 			const results = await jobResultJson(jobId);
 			clearJob('lm');
 			if (results.length > 0) {
@@ -505,10 +509,8 @@
 	// server groups by request and expands synth_batch_size for GPU batching.
 	// webui resolves seeds and predicts the expanded list for SongCard mapping.
 	async function synthesize() {
-		busySynth = true;
-		// a kept LM key -- a finished job whose result fetch failed -- is
-		// not resumed into the form after the form has been sent (#1344)
-		if (!app.lmBusy) clearJob('lm');
+		if (synthLocked) return;
+		app.synthBusy = true;
 		try {
 			savePending();
 			const reqs: AceRequest[] =
@@ -560,6 +562,9 @@
 							app.format
 						)
 					: await synthSubmit(toSend, app.format);
+			// sent: a kept LM key -- a finished job whose result fetch failed --
+			// is not resumed into the form after the form has gone (#1344)
+			if (!app.lmBusy) clearJob('lm');
 			saveJob('synth', {
 				id: jobId,
 				name: baseName,
@@ -600,7 +605,7 @@
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
-			busySynth = false;
+			app.synthBusy = false;
 		}
 	}
 
@@ -1186,14 +1191,14 @@
 	<div class="action-row">
 		<button
 			type="button"
-			disabled={busy}
+			disabled={synthLocked}
 			onclick={synthesize}
 			title="Step 3: DiT flow matching + VAE decoding to synthesize audio from codes. No green indicators above (LM codes, Src audio, Timbre ref)? The DiT will hallucinate freely from your prompt: very creative, but unpredictable."
 			>Synthesize</button
 		>
 		<button
 			type="button"
-			disabled={!busySynth}
+			disabled={!app.synthBusy}
 			onclick={cancelPipeline}
 			title="Cancel the active synth job">Cancel</button
 		>

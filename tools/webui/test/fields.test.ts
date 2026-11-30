@@ -746,15 +746,16 @@ expect('no adapter is none', keptAdapter(undefined, undefined) === undefined);
 	);
 }
 
-// A kept LM job's key is resumed within KEPT_LM_JOB_MS of its saving, and
-// not past it, nor with no time, nor saved in the future (#1344 item 7).
+// A kept LM job's key is resumed within KEPT_LM_JOB_MS of its finish, and
+// not past it, nor with no time; a clock a little behind keeps it (#1344).
 {
 	const now = 1_000_000_000_000;
 	expect('a key just saved is fresh', lmJobFresh(now, now));
 	expect('a key at the limit is fresh', lmJobFresh(now - KEPT_LM_JOB_MS, now));
 	expect('a key past the limit is stale', !lmJobFresh(now - KEPT_LM_JOB_MS - 1, now));
 	expect('a key with no time is stale', !lmJobFresh(undefined, now));
-	expect('a key saved after now is stale', !lmJobFresh(now + 1, now));
+	expect('a key a clock stepped back from is fresh', lmJobFresh(now + 1, now));
+	expect('a key far in the future is stale', !lmJobFresh(now + KEPT_LM_JOB_MS + 1, now));
 }
 
 if (failed) {
