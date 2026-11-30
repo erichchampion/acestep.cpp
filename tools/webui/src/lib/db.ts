@@ -218,13 +218,14 @@ export function clearFinishedLmJob() {
 
 // A card's understand while it runs (cadenza-audio #1344): its id kept in
 // this tab's sessionStorage, which a reload keeps, and a Web Lock named for
-// it held by the page that runs it. A load stops each it finds whose lock no
-// page holds -- one a reload or a navigation cut off, whose card would never
-// hear its result -- rather than leave it holding the LM unseen, with the
-// next call queued behind it. One whose lock is held runs on: a duplicated
-// tab copies the list, and the tab it came from still runs that one.
-// Without Web Locks (a page served over plain http to another machine) a
-// load stops those of a reload alone.
+// it held by the page that runs it until its card is done with it. A load
+// stops those its tab's reload cut off -- all it lists, whatever a lock read
+// racing the old page's teardown says -- and, on another load, each whose
+// lock no page holds: a navigation's, whose card would never hear its
+// result. It drops, unstopped, one another page holds: a duplicated tab
+// copies the list, and the tab it came from runs that one and clears it.
+// Without Web Locks (a page served over plain http to another machine) only
+// a reload's are stopped; a navigation's are dropped, as a copy's would be.
 const SCANS_KEY = 'ace-scans';
 const SCAN_LOCK_PREFIX = 'ace-scan-';
 
@@ -246,7 +247,7 @@ function keepScans(ids: string[]) {
 	}
 }
 
-// an understand sent: kept, and its lock held until `ended` resolves
+// an understand sent: kept, and its lock held until `ended` settles
 export function scanStarted(id: string, ended: Promise<unknown>) {
 	keepScans([...scans(), id]);
 	navigator.locks
@@ -272,19 +273,26 @@ function reloaded(): boolean {
 	}
 }
 
-// the understands a load finds cut off -- no page holds their locks -- taken
-// off the list for it to stop; those still held stay listed
+// the understands a load finds cut off, for it to stop: every one listed
+// when it is a reload; else those no page holds the lock of. All found are
+// taken off the list -- cut off, or another page's -- leaving any this page
+// has started since.
 export async function scansCutOff(): Promise<string[]> {
-	const ids = scans();
-	if (ids.length === 0) return [];
-	let held: Set<string> | null = null;
-	try {
-		const query = await navigator.locks?.query();
-		if (query) held = new Set((query.held ?? []).map((lock) => lock.name ?? ''));
-	} catch {
-		held = null;
+	const found = scans();
+	if (found.length === 0) return [];
+	let cut: string[];
+	if (reloaded()) {
+		cut = found;
+	} else {
+		let held: Set<string> | null = null;
+		try {
+			const query = await navigator.locks?.query();
+			if (query) held = new Set((query.held ?? []).map((lock) => lock.name ?? ''));
+		} catch {
+			held = null;
+		}
+		cut = held ? found.filter((id) => !held!.has(SCAN_LOCK_PREFIX + id)) : [];
 	}
-	const cut = held ? ids.filter((id) => !held!.has(SCAN_LOCK_PREFIX + id)) : reloaded() ? ids : [];
-	keepScans(held ? ids.filter((id) => !cut.includes(id)) : []);
+	keepScans(scans().filter((id) => !found.includes(id)));
 	return cut;
 }

@@ -193,8 +193,19 @@ export async function jobResultUnderstand(id: string): Promise<UnderstandResult>
 // A cancel the server didn't take throws, for the caller to say: a job it
 // still runs is not reported as cancelled (cadenza-audio #1344).
 export async function cancelJob(id: string): Promise<void> {
+	await stopJob(id, true);
+}
+
+// What a cancel did, as the server says (cadenza-audio #1344): 'stopped' a
+// running job, 'over' one already done, failed or cancelled, 'gone' one the
+// server no longer has (404) -- or, with `strict`, a 404 thrown as any other
+// failure.
+export async function stopJob(id: string, strict = false): Promise<'stopped' | 'over' | 'gone'> {
 	const res = await fetch(`job?id=${encodeURIComponent(id)}&cancel=1`, { method: 'POST' });
+	if (res.status === 404 && !strict) return 'gone';
 	if (!res.ok) throw new Error(`Cancel failed: ${res.status}`);
+	const body = await res.json().catch(() => null);
+	return body?.status === 'cancelled' ? 'stopped' : 'over';
 }
 
 // Raw part of a multipart/mixed response. Each part carries its own

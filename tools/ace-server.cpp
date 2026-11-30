@@ -726,6 +726,14 @@ static std::string resolve_name(const std::vector<ModelEntry> & bucket,
     return "";
 }
 
+// A result names the LM that wrote it: a request that asked none ran on the
+// one resolve_name chose, which the client can't know (cadenza-audio #1344).
+static void name_lm(AceRequest & result, const std::string & lm_name) {
+    if (result.lm_model.empty()) {
+        result.lm_model = lm_name;
+    }
+}
+
 // LM worker: generates metadata + lyrics + codes, stores JSON result in job.
 static void lm_worker(std::shared_ptr<Job> job, AceRequest ace_req, int lm_batch_size, int mode) {
     if (job->cancel.load()) {
@@ -772,17 +780,13 @@ static void lm_worker(std::shared_ptr<Job> job, AceRequest ace_req, int lm_batch
         g_loaded_lm.clear();
     }
 
-    // serialize output as a JSON array, each result naming the LM that wrote
-    // it: a request that asked none ran on the one resolve_name chose, which
-    // the client can't know (cadenza-audio #1344)
+    // serialize output as a JSON array, each result naming its LM
     std::string body = "[";
     for (int i = 0; i < lm_batch_size; i++) {
         if (i > 0) {
             body += ",";
         }
-        if (out[i].lm_model.empty()) {
-            out[i].lm_model = lm_name;
-        }
+        name_lm(out[i], lm_name);
         body += request_to_json(&out[i]);
     }
     body += "]";
@@ -1385,10 +1389,8 @@ static void understand_worker(std::shared_ptr<Job> job,
         g_loaded_vae.clear();
     }
 
-    // The LM that heard it, named as /lm's results name theirs (#1344).
-    if (out.lm_model.empty()) {
-        out.lm_model = lm_name;
-    }
+    // The LM that heard it, named as /lm's results name theirs.
+    name_lm(out, lm_name);
     // Which window a windowed result holds (#1149): its codes' first and
     // count among the whole's, a key the request parser ignores, built as
     // the request's own (#1179).

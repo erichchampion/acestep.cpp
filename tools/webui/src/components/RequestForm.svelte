@@ -14,7 +14,8 @@
 		jobResultJson,
 		jobResultBlobs,
 		vaeDecode,
-		cancelJob
+		cancelJob,
+		stopJob
 	} from '../lib/api.js';
 	import {
 		putSong,
@@ -224,24 +225,20 @@
 		// an understand a reload or a navigation cut off: its card never
 		// hears its result, so it is stopped, not left holding the LM unseen
 		// (#1344). One cut off while its audio still uploaded was never
-		// recorded. A job the server no longer has (404) is gone already.
+		// recorded. Said only for those still running.
 		void scansCutOff().then(async (cutOff) => {
-			if (cutOff.length === 0) return;
-			const running = await Promise.all(
-				cutOff.map((id) =>
-					cancelJob(id).then(
-						() => false,
-						(e: unknown) => !(e instanceof Error && /\b404\b/.test(e.message))
-					)
-				)
+			const outcomes = await Promise.all(
+				cutOff.map((id) => stopJob(id).catch(() => 'failed' as const))
 			);
-			const left = running.filter(Boolean).length;
-			const n = cutOff.length;
-			toast(
-				left === 0
-					? `${n === 1 ? 'A song analysis' : `${n} song analyses`} the reload cut off ${n === 1 ? 'was' : 'were'} stopped: analyse again.`
-					: `${left === 1 ? 'A song analysis' : `${left} song analyses`} the reload cut off couldn't be stopped and may run on.`
-			);
+			const stopped = outcomes.filter((o) => o === 'stopped').length;
+			const failed = outcomes.filter((o) => o === 'failed').length;
+			const analyses = (n: number) => (n === 1 ? 'A song analysis' : `${n} song analyses`);
+			if (stopped > 0)
+				toast(
+					`${analyses(stopped)} the last page load cut off ${stopped === 1 ? 'was' : 'were'} stopped: analyse again.`
+				);
+			if (failed > 0)
+				toast(`${analyses(failed)} the last page load cut off couldn't be stopped and may run on.`);
 		});
 		// LM job, its results recorded with the model it was sent with
 		const lmJob = loadLmJob(formNow());

@@ -206,6 +206,10 @@
 		if (understanding || app.scans > 0 || app.lmBusy || app.synthBusy) return;
 		understanding = true;
 		app.scans++;
+		// settled as this understand's card is done with it: the lock on it
+		// held till then (#1344)
+		let endScan: () => void = () => {};
+		const scanDone = new Promise<void>((resolve) => (endScan = resolve));
 		const cancels = app.lmCancels;
 		// the LM model this understand is sent with: the form may move on
 		// while it runs, and an older server's echo names none (#1182, #1344)
@@ -221,11 +225,10 @@
 			app.understandJobs = [...app.understandJobs, jobId];
 			// a Cancel pressed while it uploaded: stopped now, its id known
 			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
-			const polled = pollJob(jobId);
-			// kept, its lock held while it runs, so a load that finds it cut
-			// off stops it (#1344)
-			scanStarted(jobId, polled);
-			await polled;
+			// kept, its lock held until this card is done with it, so a load
+			// that finds it cut off stops it (#1344)
+			scanStarted(jobId, scanDone);
+			await pollJob(jobId);
 			const { requests, latents } = await jobResultUnderstand(jobId);
 			// the card deleted meanwhile: neither brought back nor read into the
 			// form (#1344)
@@ -274,6 +277,7 @@
 			const done = understandJob;
 			app.understandJobs = app.understandJobs.filter((id) => id !== done);
 			if (done) scanEnded(done);
+			endScan();
 			understandJob = null;
 		}
 	}
