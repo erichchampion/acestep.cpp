@@ -21,7 +21,7 @@
 		jobResultUnderstand,
 		jobResultLatents
 	} from '../lib/api.js';
-	import { putSong } from '../lib/db.js';
+	import { putSong, clearFinishedLmJob } from '../lib/db.js';
 	import type { AceRequest, AceTaskInfo, Song } from '../lib/types.js';
 	import { displaySongName } from '../lib/songName.js';
 	import {
@@ -178,7 +178,10 @@
 		app.pendingIndex = 0;
 	}
 
+	// a VAE encode this card runs, and its understand, each its own: one
+	// never ends the other's (#1344)
 	let scanning = $state(false);
+	let understanding = $state(false);
 
 	// analyze audio: send to /understand, fill form with detected metadata.
 	// Not saved for a reload to resume: its result goes to this card, which a
@@ -195,8 +198,8 @@
 		// an LM call and another card's understand write the form and the
 		// pending requests as they end, as this does, and a synth clears the
 		// pending requests: one waits for the other (#1344)
-		if (scanning || app.scans > 0 || app.lmBusy || app.synthBusy) return;
-		scanning = true;
+		if (understanding || app.scans > 0 || app.lmBusy || app.synthBusy) return;
+		understanding = true;
 		app.scans++;
 		// the LM model this understand is sent with: the form may move on
 		// while it runs, and the result's echo may name none (#1182)
@@ -241,10 +244,13 @@
 			}
 			app.pendingRequests = requests.map((r) => composedOf(r, asked));
 			app.pendingIndex = 0;
+			// the pending requests written: a kept LM result is not resumed over
+			// them by a reload (#1344)
+			clearFinishedLmJob();
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
-			scanning = false;
+			understanding = false;
 			app.scans--;
 		}
 	}

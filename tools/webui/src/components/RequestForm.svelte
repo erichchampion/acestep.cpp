@@ -21,12 +21,12 @@
 		getAllSongs,
 		saveJob,
 		loadJob,
-		loadJobId,
 		clearJob,
 		saveLmJob,
 		loadLmJob,
 		markLmJobFinished,
-		clearFinishedLmJob
+		clearFinishedLmJob,
+		clearLmJob
 	} from '../lib/db.js';
 	import {
 		TASK_LABELS,
@@ -188,15 +188,18 @@
 		}
 	});
 
+	// the jobs this tab runs, by id: Cancel stops these, not whatever the
+	// stored keys -- one for every tab -- hold now (#1344)
+	let lmJobId: string | null = null;
+	let synthJobId: string | null = null;
+
 	// cancel the active pipeline job
 	async function cancelPipeline() {
 		try {
 			if (app.synthBusy) {
-				const synthId = loadJobId('synth');
-				if (synthId) await cancelJob(synthId);
+				if (synthJobId) await cancelJob(synthJobId);
 			} else if (app.lmBusy) {
-				const lmId = loadJobId('lm');
-				if (lmId) await cancelJob(lmId);
+				if (lmJobId) await cancelJob(lmJobId);
 			}
 		} catch {}
 	}
@@ -209,30 +212,33 @@
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
 			app.lmBusy = true;
+			lmJobId = lmId;
 			// as lmCall: a job that failed or was cancelled is cleared, and
 			// one whose result fetch fails keeps its key for the next load
 			pollJob(lmId)
 				.catch((e) => {
-					clearJob('lm');
+					clearLmJob(lmId);
 					throw e;
 				})
 				.then(() => {
 					// finished, as lmCall marks it: a fetch that fails keeps a key
-					// held to this form and aged from now
+					// held to this form, aged from its finish
 					markLmJobFinished({ id: lmId, lm_model: lmJob.lm_model }, formNow());
 					return jobResultJson(lmId);
 				})
 				.then((results) => {
-					clearJob('lm');
-					app.pendingRequests = results.map((r) => composedOf(r, asked));
-					app.pendingIndex = 0;
+					clearLmJob(lmId);
+					// as lmCall: no result leaves the pending requests as they are
 					if (results.length > 0) {
+						app.pendingRequests = results.map((r) => composedOf(r, asked));
+						app.pendingIndex = 0;
 						setRequest(withCurrentSettings(results[0], app.request));
 					}
 				})
 				.catch(() => {})
 				.finally(() => {
 					app.lmBusy = false;
+					lmJobId = null;
 				});
 		}
 
@@ -240,6 +246,7 @@
 		const synthJob = loadJob('synth');
 		if (synthJob) {
 			app.synthBusy = true;
+			synthJobId = synthJob.id;
 			pollJob(synthJob.id)
 				.then(() => jobResultBlobs(synthJob.id))
 				.then(async ({ audios, latents }) => {
@@ -273,6 +280,8 @@
 				})
 				.finally(() => {
 					app.synthBusy = false;
+					synthJobId = null;
+					synthJobId = null;
 				});
 		}
 	});
@@ -466,6 +475,7 @@
 			const req = buildRequest();
 			req.audio_codes = '';
 			const jobId = await fn(req);
+			lmJobId = jobId;
 			saveLmJob({ id: jobId, lm_model: req.lm_model });
 			// a job that failed or was cancelled is none to resume; one that
 			// finished keeps its key until its result is read, so a fetch
@@ -473,14 +483,14 @@
 			try {
 				await pollJob(jobId);
 			} catch (e) {
-				clearJob('lm');
+				clearLmJob(jobId);
 				throw e;
 			}
 			// finished: a key kept from here for a dropped fetch is held to this
 			// form, and aged from now
 			markLmJobFinished({ id: jobId, lm_model: req.lm_model }, formNow());
 			const results = await jobResultJson(jobId);
-			clearJob('lm');
+			clearLmJob(jobId);
 			if (results.length > 0) {
 				app.pendingRequests = results.map((r) => composedOf(r, req));
 				app.pendingIndex = 0;
@@ -490,6 +500,7 @@
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			app.lmBusy = false;
+			lmJobId = null;
 		}
 	}
 
@@ -576,6 +587,7 @@
 			// sent: a finished LM job's kept result is not resumed over the form
 			// after the form has gone (#1344)
 			clearFinishedLmJob();
+			synthJobId = jobId;
 			saveJob('synth', {
 				id: jobId,
 				name: baseName,
