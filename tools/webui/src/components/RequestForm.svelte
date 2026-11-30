@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { parse as yamlParse, stringify as yamlStringify } from 'yaml';
 	import { RotateCcw, Download, FolderOpen, X } from '@lucide/svelte';
-	import { app, toast, setRequest } from '../lib/state.svelte.js';
+	import { app, formBusy, toast, setRequest } from '../lib/state.svelte.js';
 	import { rollDice } from '../lib/dice.js';
 	import {
 		lmSubmit,
@@ -193,15 +193,17 @@
 	let lmJobId: string | null = null;
 	let synthJobId: string | null = null;
 
-	// cancel the active pipeline job
-	async function cancelPipeline() {
-		try {
-			if (app.synthBusy) {
-				if (synthJobId) await cancelJob(synthJobId);
-			} else if (app.lmBusy) {
-				if (lmJobId) await cancelJob(lmJobId);
-			}
-		} catch {}
+	// each row's Cancel stops its own job: the LM row this tab's LM call and
+	// the cards' understands, which hold the LM buttons too; the synth row
+	// this tab's synth -- so a reload that resumed both stops the one asked
+	// (#1344)
+	async function cancelLm() {
+		const ids = [lmJobId, ...app.understandJobs].filter((id): id is string => id != null);
+		await Promise.all(ids.map((id) => cancelJob(id).catch(() => {})));
+	}
+
+	async function cancelSynth() {
+		if (synthJobId) await cancelJob(synthJobId).catch(() => {});
 	}
 
 	// on mount: resume polling for any pending jobs in localStorage.
@@ -287,6 +289,7 @@
 	});
 
 	function reset() {
+		if (formBusy()) return;
 		app.name = '';
 		setRequest({ caption: '' });
 		app.pendingRequests = [];
@@ -309,6 +312,7 @@
 	}
 
 	function importJson() {
+		if (formBusy()) return;
 		fileInput.click();
 	}
 
@@ -461,6 +465,7 @@
 
 	// switch to a different pending composition (saves current edits first)
 	function switchPending(delta: number) {
+		if (formBusy()) return;
 		const next = app.pendingIndex + delta;
 		if (next < 0 || next >= app.pendingRequests.length) return;
 		savePending();
@@ -666,6 +671,7 @@
 	<div class="toolbar">
 		<button
 			type="button"
+			disabled={formBusy()}
 			onclick={importJson}
 			title="Open JSON/YAML prompt, MP3, WAV or VAE latents"><FolderOpen size={14} /> Open</button
 		>
@@ -674,7 +680,8 @@
 			onclick={() => (saveFormatOpen = true)}
 			title="Save prompt as JSON or YAML"><Download size={14} /> Save</button
 		>
-		<button type="button" onclick={reset} title="Reset prompt"><RotateCcw size={14} /> Reset</button
+		<button type="button" disabled={formBusy()} onclick={reset} title="Reset prompt"
+			><RotateCcw size={14} /> Reset</button
 		>
 	</div>
 
@@ -932,6 +939,7 @@
 			<button
 				type="button"
 				class="nav-btn"
+				disabled={formBusy()}
 				onclick={() => switchPending(-1)}
 				title="Previous pending variation">&lt;</button
 			>
@@ -942,6 +950,7 @@
 			<button
 				type="button"
 				class="nav-btn"
+				disabled={formBusy()}
 				onclick={() => switchPending(1)}
 				title="Next pending variation">&gt;</button
 			>
@@ -958,9 +967,9 @@
 		>
 		<button
 			type="button"
-			disabled={!app.lmBusy}
-			onclick={cancelPipeline}
-			title="Cancel the active LM job">Cancel</button
+			disabled={!app.lmBusy && app.scans === 0}
+			onclick={cancelLm}
+			title="Cancel the active LM job or song analysis">Cancel</button
 		>
 	</div>
 
@@ -1222,7 +1231,7 @@
 		<button
 			type="button"
 			disabled={!app.synthBusy}
-			onclick={cancelPipeline}
+			onclick={cancelSynth}
 			title="Cancel the active synth job">Cancel</button
 		>
 	</div>

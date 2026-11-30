@@ -63,7 +63,10 @@ export const app = $state({
 	// (cadenza-audio #1344). Not saved.
 	lmBusy: false,
 	synthBusy: false,
-	scans: 0
+	scans: 0,
+	// the server's jobs for the understands song cards run, by id, for the
+	// LM row's Cancel to stop (cadenza-audio #1344)
+	understandJobs: [] as string[]
 });
 
 let toastTimer = 0;
@@ -143,3 +146,11 @@ $effect.root(() => {
 		else if (!saveQueued) saveQueued = requestAnimationFrame(saveNow);
 	});
 });
+
+// an LM call or a card's understand runs: each writes the form and the
+// pending requests as it ends, so what else writes them -- a card's Edit
+// prompt, Open, Reset, the pending switch -- waits, rather than be written
+// over a moment later (cadenza-audio #1344). A synth writes neither.
+export function formBusy(): boolean {
+	return app.lmBusy || app.scans > 0;
+}

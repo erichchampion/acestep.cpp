@@ -12,7 +12,7 @@
 		Type,
 		TriangleAlert
 	} from '@lucide/svelte';
-	import { app, setRequest, toast } from '../lib/state.svelte.js';
+	import { app, formBusy, setRequest, toast } from '../lib/state.svelte.js';
 	import { deleteSong } from '../lib/db.js';
 	import {
 		understandSubmit,
@@ -172,6 +172,8 @@
 	}
 
 	function load() {
+		// an LM call or an understand would write over it as it ends (#1344)
+		if (formBusy()) return;
 		app.name = song.name;
 		setRequest({ ...song.request });
 		app.pendingRequests = [];
@@ -182,6 +184,8 @@
 	// never ends the other's (#1344)
 	let scanning = $state(false);
 	let understanding = $state(false);
+	// this card's understand job on the server, while it runs
+	let understandJob: string | null = null;
 
 	// analyze audio: send to /understand, fill form with detected metadata.
 	// Not saved for a reload to resume: its result goes to this card, which a
@@ -211,6 +215,8 @@
 				app.request.lm_model as string,
 				app.request.synth_model as string
 			);
+			understandJob = jobId;
+			app.understandJobs = [...app.understandJobs, jobId];
 			await pollJob(jobId);
 			const { requests, latents } = await jobResultUnderstand(jobId);
 			if (song.id != null) {
@@ -252,6 +258,9 @@
 		} finally {
 			understanding = false;
 			app.scans--;
+			const done = understandJob;
+			app.understandJobs = app.understandJobs.filter((id) => id !== done);
+			understandJob = null;
 		}
 	}
 
@@ -376,7 +385,7 @@
 	// flow (tweak prompt -> rename -> grab audio -> work with latents -> inspect -> destroy).
 	// Destructive entries open a confirm dialog.
 	const actionItems: MenuItem[] = $derived([
-		{ icon: Pencil, label: 'Edit prompt', onSelect: load },
+		{ icon: Pencil, label: 'Edit prompt', onSelect: load, disabled: formBusy() },
 		{ icon: Type, label: 'Rename song', onSelect: openRename },
 		{ icon: Download, label: 'Download audio', onSelect: downloadAudio },
 		{ icon: Cpu, label: 'Compute VAE latents', onSelect: encodeOnly, disabled: !!song.latents },
