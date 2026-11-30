@@ -48,7 +48,7 @@ static int scenario_strict(const char * lm_path, const char * dit_path, const ch
     ModelStore * s = store_create(EVICT_STRICT);
     dump(s, "empty");
 
-    ModelKey k_vae_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
+    ModelKey k_vae_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
     auto *   vae_enc   = store_require_vae_enc(s, k_vae_enc);
     if (!vae_enc) {
         fprintf(stderr, "[Test] FAIL: VAE-Enc load\n");
@@ -69,7 +69,7 @@ static int scenario_strict(const char * lm_path, const char * dit_path, const ch
         return 1;
     }
 
-    ModelKey k_fsq_tok = { MODEL_FSQ_TOK, dit_path, 0, 0, "", 1.0f };
+    ModelKey k_fsq_tok = { MODEL_FSQ_TOK, dit_path, 0, 0, "", 1.0f, "" };
     auto *   fsq_tok   = store_require_fsq_tok(s, k_fsq_tok);
     if (!fsq_tok) {
         fprintf(stderr, "[Test] FAIL: FSQ-Tok load\n");
@@ -80,7 +80,7 @@ static int scenario_strict(const char * lm_path, const char * dit_path, const ch
     store_release(s, fsq_tok);
     dump(s, "after release FSQ-Tok");
 
-    ModelKey k_lm = { MODEL_LM, lm_path, 8192, 1, "", 1.0f };
+    ModelKey k_lm = { MODEL_LM, lm_path, 8192, 1, "", 1.0f, "" };
     auto *   lm   = store_require_lm(s, k_lm);
     if (!lm) {
         fprintf(stderr, "[Test] FAIL: LM load\n");
@@ -106,17 +106,17 @@ static int scenario_never(const char * lm_path, const char * dit_path, const cha
     fprintf(stderr, "[Test] scenario 2: NEVER\n");
     ModelStore * s = store_create(EVICT_NEVER);
 
-    ModelKey k_vae_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
+    ModelKey k_vae_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
     auto *   vae_enc   = store_require_vae_enc(s, k_vae_enc);
     store_release(s, vae_enc);
     dump(s, "after 1st release VAE-Enc");
 
-    ModelKey k_fsq_tok = { MODEL_FSQ_TOK, dit_path, 0, 0, "", 1.0f };
+    ModelKey k_fsq_tok = { MODEL_FSQ_TOK, dit_path, 0, 0, "", 1.0f, "" };
     auto *   fsq_tok   = store_require_fsq_tok(s, k_fsq_tok);
     store_release(s, fsq_tok);
     dump(s, "after 1st release FSQ-Tok");
 
-    ModelKey k_lm = { MODEL_LM, lm_path, 8192, 1, "", 1.0f };
+    ModelKey k_lm = { MODEL_LM, lm_path, 8192, 1, "", 1.0f, "" };
     auto *   lm   = store_require_lm(s, k_lm);
     store_release(s, lm);
     dump(s, "after 1st release LM");
@@ -196,8 +196,8 @@ static int scenario_lm_sharing(const char * lm_path) {
 
     // Two keys that differ ONLY in adapter_* fields. These are outside the
     // LM key by design. Must return the same pointer, must not reload.
-    ModelKey k_a = { MODEL_LM, lm_path, 8192, 2, "", 1.0f };
-    ModelKey k_b = { MODEL_LM, lm_path, 8192, 2, "garbage-adapter-path", 99.0f };
+    ModelKey k_a = { MODEL_LM, lm_path, 8192, 2, "", 1.0f, "" };
+    ModelKey k_b = { MODEL_LM, lm_path, 8192, 2, "garbage-adapter-path", 99.0f, "" };
 
     auto * lm_a = store_require_lm(s, k_a);
     if (!lm_a) {
@@ -219,7 +219,7 @@ static int scenario_lm_sharing(const char * lm_path) {
 
     // A third key with a different max_seq is a different LM (max_seq IS part
     // of the key because the KV cache allocation depends on it).
-    ModelKey k_c  = { MODEL_LM, lm_path, 4096, 2, "", 1.0f };
+    ModelKey k_c  = { MODEL_LM, lm_path, 4096, 2, "", 1.0f, "" };
     auto *   lm_c = store_require_lm(s, k_c);
     if (lm_c == lm_a) {
         fprintf(stderr, "[Test] FAIL: max_seq difference must produce distinct LM\n");
@@ -247,8 +247,8 @@ static int scenario_kind_split(const char * vae_path) {
     fprintf(stderr, "[Test] scenario 5: kind differentiation\n");
     ModelStore * s = store_create(EVICT_NEVER);
 
-    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
-    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f };
+    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
+    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f, "" };
 
     // The tests' fail-next hook is the store's, by kind (cadenza-audio
     // #1089). A kind out of range is ignored: armed, it fails no require --
@@ -344,7 +344,7 @@ static int scenario_refcount(const char * vae_path) {
     fprintf(stderr, "[Test] scenario 6: refcount correctness\n");
     ModelStore * s = store_create(EVICT_STRICT);
 
-    ModelKey k = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
+    ModelKey k = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
 
     auto * p1 = store_require_vae_enc(s, k);
     auto * p2 = store_require_vae_enc(s, k);
@@ -632,8 +632,8 @@ static int scenario_release_unheld(const char * vae_path) {
     fprintf(stderr, "[Test] scenario 8: release unheld\n");
     ModelStore * s = store_create(EVICT_NEVER);
 
-    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
-    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f };
+    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
+    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f, "" };
     k_enc.file_id = store_key_identity(k_enc);  // stamped, as a pipeline's are
     k_dec.file_id = store_key_identity(k_dec);
 
@@ -697,9 +697,9 @@ static int scenario_vram_except(const char * vae_path) {
     fprintf(stderr, "[Test] scenario 9: vram except\n");
     ModelStore * s = store_create(EVICT_NEVER);
 
-    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
-    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f };
-    ModelKey k_tok = { MODEL_FSQ_TOK, vae_path, 0, 0, "", 1.0f };  // never loaded
+    ModelKey k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
+    ModelKey k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f, "" };
+    ModelKey k_tok = { MODEL_FSQ_TOK, vae_path, 0, 0, "", 1.0f, "" };  // never loaded
     k_enc.file_id = store_key_identity(k_enc);
     k_dec.file_id = store_key_identity(k_dec);
 
@@ -761,8 +761,8 @@ static void usage(const char * prog) {
 // one can't be told apart there: the scenario says so, and checks the rest.
 static int scenario_loaded_threads(const char * vae_path) {
     fprintf(stderr, "[Test] scenario 10: loaded CPU threads\n");
-    ModelKey  k_enc = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f };
-    ModelKey  k_dec = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f };
+    ModelKey           k_enc  = { MODEL_VAE_ENC, vae_path, 0, 0, "", 1.0f, "" };
+    ModelKey           k_dec  = { MODEL_VAE_DEC, vae_path, 0, 0, "", 1.0f, "" };
     const int a     = 1;
     const int b     = ace_logical_cpus() > 1 ? 2 : 1;
     int       rc    = 0;
@@ -1115,11 +1115,11 @@ static int scenario_splice_rule() {
             for (const char * task :
                  { "lego", "repaint", "cover", "cover-nofsq", "text2music", "extract", "complete" }) {
                 const bool lego   = !strcmp(task, "lego");
-                const bool want   = lego ? c.want : !strcmp(task, "repaint");
+                const bool spliced = lego ? c.want : !strcmp(task, "repaint");
                 const bool splice = splices(task, c.rs, c.re);
-                if (splice != want) {
+                if (splice != spliced) {
                     fprintf(stderr, "[Test] FAIL: a %s from %.4fs to %.1fs splices its source %d, want %d\n", task,
-                            c.rs, c.re, splice, want);
+                            c.rs, c.re, splice, spliced);
                     rc = 1;
                 }
             }
@@ -1165,11 +1165,11 @@ static int scenario_splice_rule() {
                      std::pair{ 0.02f, -1.0f },
                      std::pair{ -5.0f, -1.0f }
             }) {
-                const bool want = !word                         ? false :
+                const bool said = !word                         ? false :
                                   !strcmp(word, "always")       ? true :
                                   !strcmp(word, "asked_region") ? lego_asks_region(rs, re) :
                                                                   false;
-                if (!word || splices(task, rs, re) != want) {
+                if (!word || splices(task, rs, re) != said) {
                     fprintf(stderr, "[Test] FAIL: '%s' says it splices '%s', but from %g s to %g s it splices %d\n",
                             task, word ? word : "(none)", rs, re, splices(task, rs, re));
                     rc = 1;
@@ -2236,9 +2236,9 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
     std::vector<float> source((size_t) n * 2), reference((size_t) n * 2);
     for (int i = 0; i < n; i++) {
         source[(size_t) i * 2] = source[(size_t) i * 2 + 1] =
-            0.3f * sinf(2.0f * 3.14159265f * 220.0f * i / (float) ACE_SAMPLE_RATE);
+            0.3f * sinf(2.0f * 3.14159265f * 220.0f * (float) i / (float) ACE_SAMPLE_RATE);
         reference[(size_t) i * 2] = reference[(size_t) i * 2 + 1] =
-            0.3f * sinf(2.0f * 3.14159265f * 523.0f * i / (float) ACE_SAMPLE_RATE);
+            0.3f * sinf(2.0f * 3.14159265f * 523.0f * (float) i / (float) ACE_SAMPLE_RATE);
     }
     AceProgress cancel;
     int         dit_polls = 0;
@@ -2389,41 +2389,44 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         // segments at 8, 274 and 541 of the repeat, the reference's 8, 74, 41.
         for (const Case & c : { Case{ 4 * read, read, { 375, 1375, 2375 } }, Case{ 100, read, { 8, 74, 41 } },
                                 Case{ 0, 1, { -1, -1, -1 } } }) {
-            const int frames = c.frames, want = c.want;
+            const int  ref_frames = c.frames, want = c.want;
             AceRequest r;
             request_init(&r);
             r.caption   = "a short test";
             r.duration  = (float) seconds;
             r.seed      = 1;
             r.task_type = "text2music";
-            std::vector<float> lat((size_t) frames * 64);
-            for (int i = 0; i < frames; i++) {
+            std::vector<float> lat((size_t) ref_frames * 64);
+            for (int i = 0; i < ref_frames; i++) {
                 std::fill(lat.begin() + (size_t) i * 64, lat.begin() + (size_t) (i + 1) * 64, (float) i);
             }
             AceSynthBatchRefusal why;
             const int            polls = dit_polls;
-            AceSynthJob * job = ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, NULL, 0, frames ? lat.data() : NULL,
-                                                      frames, 1, cancel, nullptr, &why);
+            AceSynthJob *        job =
+                ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, NULL, 0, ref_frames ? lat.data() : NULL, ref_frames,
+                                      1, cancel, nullptr, &why);
             if (job) {
                 ace_synth_job_free(job);
             }
             if (dit_polls != polls + 1 || ace_test_last_timbre_frames() != want) {
-                fprintf(stderr, "[Test] FAIL: ref_latents of %d frames read %d timbre frames, want %d (%d polls)\n",
-                        frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
+                fprintf(stderr,
+                        "[Test] FAIL: ref_latents of %d ref_frames read %d timbre ref_frames, want %d (%d polls)\n",
+                        ref_frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
                 rc = 1;
             }
             // None: the silence frame alone, its first float a number, no
             // second or third segment.
-            if (!frames && (!std::isfinite(ace_test_last_timbre_segment_head(0)) ||
-                            !std::isnan(ace_test_last_timbre_segment_head(1)) ||
-                            !std::isnan(ace_test_last_timbre_segment_head(2)))) {
+            if (!ref_frames && (!std::isfinite(ace_test_last_timbre_segment_head(0)) ||
+                                !std::isnan(ace_test_last_timbre_segment_head(1)) ||
+                                !std::isnan(ace_test_last_timbre_segment_head(2)))) {
                 fprintf(stderr, "[Test] FAIL: no reference did not read the silence frame alone\n");
                 rc = 1;
             }
-            for (int k = 0; frames && k < 3; k++) {
+            for (int k = 0; ref_frames && k < 3; k++) {
                 if (ace_test_last_timbre_segment_head(k) != (float) c.heads[k]) {
-                    fprintf(stderr, "[Test] FAIL: ref_latents of %d frames: segment %d starts at frame %.0f, want %d\n",
-                            frames, k, ace_test_last_timbre_segment_head(k), c.heads[k]);
+                    fprintf(stderr,
+                            "[Test] FAIL: ref_latents of %d ref_frames: segment %d starts at frame %.0f, want %d\n",
+                            ref_frames, k, ace_test_last_timbre_segment_head(k), c.heads[k]);
                     rc = 1;
                 }
             }
@@ -2550,7 +2553,7 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         std::vector<float> long_ref((size_t) long_n * 2);
         for (int i = 0; i < long_n; i++) {
             long_ref[(size_t) i * 2] = long_ref[(size_t) i * 2 + 1] =
-                0.3f * sinf(2.0f * 3.14159265f * 330.0f * i / (float) ACE_SAMPLE_RATE);
+                0.3f * sinf(2.0f * 3.14159265f * 330.0f * (float) i / (float) ACE_SAMPLE_RATE);
         }
         AceRequest r;
         request_init(&r);
@@ -2856,7 +2859,7 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         std::vector<float> longer((size_t) len * 2);
         for (int i = 0; i < len; i++) {
             longer[(size_t) i * 2] = longer[(size_t) i * 2 + 1] =
-                0.3f * sinf(2.0f * 3.14159265f * 220.0f * i / (float) ACE_SAMPLE_RATE);
+                0.3f * sinf(2.0f * 3.14159265f * 220.0f * (float) i / (float) ACE_SAMPLE_RATE);
         }
         for (const float re : { 1.5f, -1.0f }) {
             AceAudio a;
