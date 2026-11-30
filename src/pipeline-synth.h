@@ -508,7 +508,9 @@ int ace_test_encode_passes();
 // frame for none -- or -1 for a run that reached no timbre encode (reset
 // when a run starts): a run given latents hands none back, so this is how
 // a test sees their crop (cadenza-audio #1173). With it, the first float
-// of segment `k` (0..2) of what was read, NaN for none.
+// of segment `k` (0..2) of what was read, NaN for none -- a segment's start
+// on the latents path; on the audio path, the encoder's frames at those
+// offsets.
 int   ace_test_last_timbre_frames();
 float ace_test_last_timbre_segment_head(int k);
 void  ace_test_reset_last_timbre();
