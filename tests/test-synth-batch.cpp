@@ -193,7 +193,7 @@ int main() {
             CHECK(kAceRefusals[i] != nullptr && kAceRefusals[i][0] != '\0');
             CHECK(seen.insert(kAceRefusals[i]).second);
         }
-        CHECK(kAceRefusalCount == 14);
+        CHECK(kAceRefusalCount == 15);
         CHECK(std::string(kAceRefusalRunBatch) == "a run takes a synth and 1..9 requests");
         CHECK(std::string(kAceRefusalTooManyTakes) ==
               "a batch makes 9 takes at most, its requests' synth_batch_size summed");
