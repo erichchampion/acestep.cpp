@@ -24,6 +24,7 @@
 #include "task-types.h"
 #include "version.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -983,6 +984,28 @@ static int scenario_timbre_crop() {
     // Short latents through the repeat (cadenza-audio #1180): 3 frames twice
     // over, 6, thirds of 2, each segment at its third's start.
     want("short latents, 64 floats a frame", 3, 64, 2, { 0, 2, 4 });
+    // The tools' cut of a reference's samples (cadenza-audio #1173): the
+    // encode's own crop, which it then reads whole -- for a long reference
+    // and a short one -- and a reference of exactly the read returned as is.
+    for (const int n : { ACE_TIMBRE_READ_SAMPLES + 12345, ACE_TIMBRE_SEGMENT_SAMPLES / 2, ACE_TIMBRE_READ_SAMPLES }) {
+        float * in = (float *) malloc((size_t) n * 2 * sizeof(float));
+        for (int i = 0; i < n * 2; i++) {
+            in[i] = (float) (i % 9973);
+        }
+        std::vector<float> want_crop;
+        const bool         crops = timbre_crop(in, n, 2, ACE_TIMBRE_SEGMENT_SAMPLES, want_crop);
+        const float *      was   = in;  // a crop may reuse its address
+        int                len   = n;
+        float *            out   = timbre_crop_samples(in, len);
+        std::vector<float> again;
+        if (!out || len != ACE_TIMBRE_READ_SAMPLES || (!crops && out != was) ||
+            (crops && !std::equal(want_crop.begin(), want_crop.end(), out)) ||
+            timbre_crop(out, len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, again)) {
+            fprintf(stderr, "[Test] FAIL: a reference of %d samples cut to %d, not the encode's read\n", n, len);
+            rc = 1;
+        }
+        free(out);
+    }
     // Upstream's 10 s: 480000 samples, 250 latent frames.
     if (ACE_TIMBRE_SEGMENT_SAMPLES != 480000 || ACE_TIMBRE_SEGMENT_FRAMES != 250) {
         fprintf(stderr, "[Test] FAIL: the segment is %d samples, %d frames, want 480000, 250\n",

@@ -33,6 +33,7 @@
 #include "model-registry.h"
 #include "model-store.h"
 #include "pipeline-lm.h"
+#include "pipeline-synth-ops.h"
 #include "pipeline-synth.h"
 #include "pipeline-understand.h"
 #include "request.h"
@@ -1230,6 +1231,13 @@ static void handle_synth(const httplib::Request & req, httplib::Response & res) 
                 if (ref_interleaved) {
                     fprintf(stderr, "[Server] Reference audio: %.2fs @ %d Hz\n", samples_sec(T_audio), ACE_SAMPLE_RATE);
                     ref_len = T_audio;
+                    // The job holds what the timbre encode reads, not the
+                    // whole decode (cadenza-audio #1173).
+                    ref_interleaved = timbre_crop_samples(ref_interleaved, ref_len);
+                    if (!ref_interleaved) {
+                        ref_len = 0;
+                        fprintf(stderr, "[Server] WARNING: out of memory holding ref_audio, ignoring\n");
+                    }
                 } else if (fault == AceAudioFault::too_long) {
                     fprintf(stderr, "[Server] WARNING: ref_audio is too long to read (6.2 h most), ignoring\n");
                 } else {
