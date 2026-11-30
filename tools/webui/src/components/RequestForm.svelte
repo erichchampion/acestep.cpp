@@ -27,7 +27,6 @@
 		markLmJobFinished,
 		clearFinishedLmJob,
 		clearLmJob,
-		holdTabLock,
 		scansCutOff,
 		type PendingJob
 	} from '../lib/db.js';
@@ -222,35 +221,30 @@
 
 	// on mount: resume polling for any pending jobs in localStorage.
 	onMount(() => {
-		// this tab's lock, which says its job keys are a live tab's (#1344)
-		holdTabLock();
-		// an understand this tab's reload cut off: its card never hears its
-		// result, so it is stopped, not left holding the LM unseen (#1344).
-		// One cut off while its audio still uploaded was never recorded.
-		const cutOff = scansCutOff();
-		if (cutOff.length > 0) {
-			Promise.all(
+		// an understand a reload or a navigation cut off: its card never
+		// hears its result, so it is stopped, not left holding the LM unseen
+		// (#1344). One cut off while its audio still uploaded was never
+		// recorded. A job the server no longer has (404) is gone already.
+		void scansCutOff().then(async (cutOff) => {
+			if (cutOff.length === 0) return;
+			const running = await Promise.all(
 				cutOff.map((id) =>
 					cancelJob(id).then(
-						() => true,
-						() => false
+						() => false,
+						(e: unknown) => !(e instanceof Error && /\b404\b/.test(e.message))
 					)
 				)
-			).then((stopped) =>
-				toast(
-					stopped.every(Boolean)
-						? 'A song analysis the reload cut off was stopped: analyse it again.'
-						: "A song analysis the reload cut off couldn't be stopped, so it runs on: wait for it, or restart the server."
-				)
 			);
-		}
-		void resumeJobs();
-	});
-
-	// the jobs a reload finds to resume, this tab's own or a closed tab's
-	async function resumeJobs() {
+			const left = running.filter(Boolean).length;
+			const n = cutOff.length;
+			toast(
+				left === 0
+					? `${n === 1 ? 'A song analysis' : `${n} song analyses`} the reload cut off ${n === 1 ? 'was' : 'were'} stopped: analyse again.`
+					: `${left === 1 ? 'A song analysis' : `${left} song analyses`} the reload cut off couldn't be stopped and may run on.`
+			);
+		});
 		// LM job, its results recorded with the model it was sent with
-		const lmJob = await loadLmJob(formNow());
+		const lmJob = loadLmJob(formNow());
 		if (lmJob) {
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
@@ -287,7 +281,7 @@
 
 		// synth job, and its run's compositions still to send, put back as
 		// pending (cadenza-audio #1162)
-		const synthJob = await loadJob('synth');
+		const synthJob = loadJob('synth');
 		if (synthJob && !synthJob.id) {
 			// a run between two of its jobs: none to poll
 			clearJob('synth');
@@ -312,7 +306,7 @@
 					synthJobId = null;
 				});
 		}
-	}
+	});
 
 	function reset() {
 		if (formBusy()) return;

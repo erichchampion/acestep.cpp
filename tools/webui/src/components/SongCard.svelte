@@ -219,11 +219,13 @@
 			);
 			understandJob = jobId;
 			app.understandJobs = [...app.understandJobs, jobId];
-			// kept for this tab, so a reload that cuts it off stops it (#1344)
-			scanStarted(jobId);
 			// a Cancel pressed while it uploaded: stopped now, its id known
 			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
-			await pollJob(jobId);
+			const polled = pollJob(jobId);
+			// kept, its lock held while it runs, so a load that finds it cut
+			// off stops it (#1344)
+			scanStarted(jobId, polled);
+			await polled;
 			const { requests, latents } = await jobResultUnderstand(jobId);
 			// the card deleted meanwhile: neither brought back nor read into the
 			// form (#1344)
