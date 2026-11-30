@@ -1799,9 +1799,7 @@ static int scenario_task_table() {
     // runs (#1159). Every field request_to_json writes is held to the table,
     // so a field added unclassified fails here.
     {
-        // OPEN: shared, but not yet held -- a batch of differing durations
-        // is #1162's -- so it runs as today.
-        enum Kind { PER_TAKE, SHARED, TASK, OPEN };
+        enum Kind { PER_TAKE, SHARED, TASK };
 
         struct Field {
             const char * key;
@@ -1814,7 +1812,7 @@ static int scenario_task_table() {
             { "caption",              PER_TAKE, "text2music", nullptr      },
             { "lyrics",               PER_TAKE, "text2music", nullptr      },
             { "bpm",                  PER_TAKE, "text2music", nullptr      },
-            { "duration",             OPEN,     "text2music", nullptr      },
+            { "duration",             SHARED,   "text2music", "cover"      }, // #1162
             { "keyscale",             PER_TAKE, "text2music", nullptr      },
             { "timesignature",        PER_TAKE, "text2music", nullptr      },
             { "vocal_language",       PER_TAKE, "text2music", nullptr      },
@@ -1933,7 +1931,7 @@ static int scenario_task_table() {
             std::vector<AceRequest> b       = batch_of(f.reads, differing(f.reads, key));
             const bool              refused = ace_synth_batch_refused(b.data(), 2, &why);
             const std::string       said    = kAceRefusalDiffersIn + key + ":";
-            const bool              runs    = f.kind == PER_TAKE || f.kind == OPEN;
+            const bool              runs    = f.kind == PER_TAKE;
             if (runs ? refused : (!refused || why.request != 1 || !why.reason || !strstr(why.reason, said.c_str()))) {
                 fprintf(stderr, "[Test] FAIL: two %s requests differing in %s: refused %d (%s), want %s\n", f.reads,
                         key.c_str(), refused, why.reason ? why.reason : "no reason", runs ? "none" : said.c_str());

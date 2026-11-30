@@ -238,11 +238,14 @@ the field. A text2music batch must not mix takes with codes and without:
 the first's set the instruction and context for all. A region bound that
 is no number, or a text2music's codes that hold no code, is refused for
 the first request with one. Each take keeps its own seed, caption,
-lyrics, metas, codes, synth_batch_size and mp3_bitrate; the longest codes
+lyrics, metas (all but the duration), codes, synth_batch_size and mp3_bitrate; the longest codes
 set the batch's length.
-A batch still runs at its first request's duration (cadenza-audio #1162).
-A duration short of one latent frame (0.04 s), where it sets the length, is
-refused (cadenza-audio #1351).
+A text2music batch has one duration: its takes run at it and their metas say
+it, so requests that ask different durations are refused, naming
+`duration` (cadenza-audio #1162). Send one batch per duration. A source
+task's length is its source's, so its duration is not compared. A duration
+short of one latent frame (0.04 s), where it sets the length, is refused too
+(cadenza-audio #1351).
 
 Transform an existing song with `--src-audio` (no LLM needed). A task that takes no source (text2music) runs without one, as the engine runs it: `ace-synth` warns and leaves `--src-audio` unread, and `ace-server`'s `/synth` warns in its log once the batch passes and reads neither an `audio` nor a `src_latents` part. Unread means unchecked too: a missing path, or an empty, undecodable or oversized part, is not refused for such a task (cadenza-audio #1157):
 
