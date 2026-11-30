@@ -980,6 +980,9 @@ static int scenario_timbre_crop() {
     // Thirds of 12, 12 and 14: the last centred in its 14.
     want("a reference whose last third is longer", 38, 2, 4, { 4, 16, 29 });
     want("latents, 64 floats a frame", 30, 64, 2, { 4, 14, 24 });
+    // Short latents through the repeat (cadenza-audio #1180): 3 frames twice
+    // over, 6, thirds of 2, each segment at its third's start.
+    want("short latents, 64 floats a frame", 3, 64, 2, { 0, 2, 4 });
     // Upstream's 10 s: 480000 samples, 250 latent frames.
     if (ACE_TIMBRE_SEGMENT_SAMPLES != 480000 || ACE_TIMBRE_SEGMENT_FRAMES != 250) {
         fprintf(stderr, "[Test] FAIL: the segment is %d samples, %d frames, want 480000, 250\n",
@@ -2315,6 +2318,35 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         }
         if (job) {
             ace_synth_job_free(job);
+        }
+    }
+    // A run given its reference as latents reads three segments of them
+    // (cadenza-audio #1173): a long one cropped to them, a short one repeated
+    // to them (#1180), none the silence frame -- seen through the test hook,
+    // since a run given latents hands none back. Cancelled at its DiT's first
+    // poll, after the timbre encode.
+    {
+        const int read = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_FRAMES;
+        for (const auto & [frames, want] : { std::pair{ 4 * read, read }, std::pair{ 100, read }, std::pair{ 0, 1 } }) {
+            AceRequest r;
+            request_init(&r);
+            r.caption   = "a short test";
+            r.duration  = (float) seconds;
+            r.seed      = 1;
+            r.task_type = "text2music";
+            std::vector<float> lat((size_t) frames * 64, 0.01f);
+            AceSynthBatchRefusal why;
+            const int            polls = dit_polls;
+            AceSynthJob * job = ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, NULL, 0, frames ? lat.data() : NULL,
+                                                      frames, 1, cancel, nullptr, &why);
+            if (job) {
+                ace_synth_job_free(job);
+            }
+            if (dit_polls != polls + 1 || ace_test_last_timbre_frames() != want) {
+                fprintf(stderr, "[Test] FAIL: ref_latents of %d frames read %d timbre frames, want %d (%d polls)\n",
+                        frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
+                rc = 1;
+            }
         }
     }
     // Nor a call of no request: refused for its arguments, said as that.

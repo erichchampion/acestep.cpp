@@ -456,6 +456,12 @@ bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float>
     return true;
 }
 
+static std::atomic<int> g_test_last_timbre_frames{ -1 };
+
+int ace_test_last_timbre_frames() {
+    return g_test_last_timbre_frames.load();
+}
+
 // 0 on success (including the deliberate fall-back to silence when a ref_audio
 // encode *fails*), -1 if the run was cancelled during the ref encode -- so the
 // caller aborts rather than silently generating with silence timbre.
@@ -472,6 +478,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
             s.timbre_feats.assign(ref.latents, ref.latents + (size_t) ref.T_latent * 64);
         }
         s.S_ref_timbre = (int) (s.timbre_feats.size() / 64);
+        g_test_last_timbre_frames.store(s.S_ref_timbre);
         fprintf(stderr, "[Encode-Timbre] Latents in: %d frames (%.1fs), %d read, VAE encode skipped\n", ref.T_latent,
                 latent_frames_sec(ref.T_latent), s.S_ref_timbre);
         return 0;
@@ -522,6 +529,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
         s.S_ref_timbre = 1;
         s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
     }
+    g_test_last_timbre_frames.store(s.S_ref_timbre);
     return 0;
 }
 

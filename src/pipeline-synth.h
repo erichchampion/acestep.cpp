@@ -503,6 +503,12 @@ int ace_test_region_pads();
 // refused before them from one refused after (cadenza-audio #1137).
 int ace_test_encode_passes();
 
+// Tests only: the timbre frames the last run's ops_encode_timbre read --
+// its reference cropped or repeated to the three segments, the silence
+// frame for none -- or -1 before any run: a run given latents hands none
+// back, so this is how a test sees their crop (cadenza-audio #1173).
+int ace_test_last_timbre_frames();
+
 // Tests only: what the last run made of the request's cover knobs -- the
 // strength and noise it ran with, whether it built the switch to a non-cover
 // text encode, the step its context switches to silence at (-1: none), and
