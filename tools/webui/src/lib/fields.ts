@@ -489,7 +489,7 @@ export function batchMax(maxTakes: number | undefined, compositions: number): nu
 // requests differ in it (cadenza-audio #1162), so synthesize() sends a
 // /synth per group. Compared as the engine compares it, as a float; any
 // duration of 0 or less is the server's default, one group, not copied
-// here. A task the table says works from a source runs at its source's
+// here -- so an unset one and one set to the default go as two jobs. A task the table says works from a source runs at its source's
 // length whatever its duration says: one group. So is a task no row is
 // listed for, the server's to judge.
 export function durationGroups(
@@ -508,6 +508,12 @@ export function durationGroups(
 		else groups.set(key, [i]);
 	}
 	return [...groups.values()];
+}
+
+// the task a batch built from `form` runs, as buildSynthBatch reads it: the
+// form's synth sections' task_type, text2music when none
+export function batchTask(form: AceRequest): string {
+	return String(pickSections(form, SYNTH_SECTIONS).task_type || 'text2music');
 }
 
 // build a /synth batch from the pending requests and the form, or say why
@@ -550,7 +556,7 @@ export function buildSynthBatch(
 
 	// the server's rules, as it reads codes: given when not empty, and then
 	// holding one (holdsCode)
-	const task = String(shared.task_type || 'text2music');
+	const task = batchTask(form);
 	const codes = pending.map(codesOf);
 	const given = codes.map((c) => c !== '');
 	const row = taskRow(tasks, task);

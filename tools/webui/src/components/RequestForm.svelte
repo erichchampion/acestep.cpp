@@ -26,7 +26,8 @@
 		loadLmJob,
 		markLmJobFinished,
 		clearFinishedLmJob,
-		clearLmJob
+		clearLmJob,
+		type PendingJob
 	} from '../lib/db.js';
 	import {
 		TASK_LABELS,
@@ -52,6 +53,7 @@
 		savedPending,
 		buildSynthBatch,
 		durationGroups,
+		batchTask,
 		frameRuleOf,
 		type SynthBatch,
 		codesOf,
@@ -254,41 +256,28 @@
 				});
 		}
 
-		// synth job
+		// synth job, and any later jobs of its run (cadenza-audio #1162)
 		const synthJob = loadJob('synth');
 		if (synthJob) {
 			app.synthBusy = true;
 			synthJobId = synthJob.id;
+			const cancels = app.synthCancels;
 			pollJob(synthJob.id)
-				.then(() => jobResultBlobs(synthJob.id))
+				.then(() => {
+					synthJobId = null;
+					return jobResultBlobs(synthJob.id);
+				})
 				.then(async ({ audios, latents }) => {
 					clearJob('synth');
-					const now = Date.now();
-					for (let i = audios.length - 1; i >= 0; i--) {
-						const t = synthJob.tracks[i] || {
-							caption: '',
-							seed: 0,
-							duration: 0,
-							task: '',
-							request: { caption: '' }
-						};
-						const song: Song = {
-							name: synthJob.name,
-							format: synthJob.format,
-							created: now + i,
-							caption: t.caption,
-							seed: t.seed,
-							duration: t.duration,
-							request: t.request,
-							audio: audios[i],
-							latents: latents[i]
-						};
-						await putSong(song);
-					}
+					await keepTakes(audios, latents, synthJob.tracks, synthJob);
 					app.songs = (await getAllSongs()).reverse();
+					if (synthJob.rest?.length) {
+						await runSynthGroups(synthJob.rest, runOfJob(synthJob), cancels);
+					}
 				})
-				.catch(() => {
+				.catch((e: unknown) => {
 					clearJob('synth');
+					toast(e instanceof Error ? e.message : String(e));
 				})
 				.finally(() => {
 					app.synthBusy = false;
@@ -583,7 +572,6 @@
 			const reqs: AceRequest[] = usingPending
 				? $state.snapshot(app.pendingRequests)
 				: [buildRequest()];
-			const task = String(app.request.task_type || 'text2music');
 			const rule = frameRuleOf(app.props);
 
 			// the form's synth sections are the batch's: every request sends
@@ -593,8 +581,8 @@
 			// server expands each by synth_batch_size; `expanded` predicts
 			// the takes, for the song cards (#1175). Every group is built
 			// first, so a refusal sends none of them.
-			const groups = durationGroups(reqs, task, knownTasks);
-			const batches: { indices: number[]; batch: SynthBatch }[] = [];
+			const groups = durationGroups(reqs, batchTask(app.request), knownTasks);
+			const batches: SynthBatch[] = [];
 			for (const indices of groups) {
 				const batch = buildSynthBatch(
 					indices.map((i) => reqs[i]),
@@ -609,117 +597,169 @@
 					toast(batch === NO_TAKES_CAP ? noTakesCapWords(propsSeen) : batch);
 					return;
 				}
-				batches.push({ indices, batch });
+				batches.push(batch);
 			}
-
-			for (const { indices, batch } of batches) {
-				// a Cancel pressed between two groups' jobs stops the rest
-				if (app.synthCancels !== cancels) {
-					toast('Cancelled');
-					return;
-				}
-				if (!(await synthJob(batch, cancels))) return;
-				for (const i of indices) made.add(i);
-			}
+			await runSynthGroups(batches, runOfForm(), cancels, (g) => {
+				for (const i of groups[g]) made.add(i);
+			});
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
 			if (usingPending && made.size > 0) {
 				// the compositions made leave pending; any a stopped run did
-				// not reach stay, to synthesize again
+				// not reach stay, to synthesize again, the first in the form
 				app.pendingRequests = app.pendingRequests.filter((_, i) => !made.has(i));
-				app.pendingIndex = 0;
+				if (app.pendingRequests.length > 0) loadPending(0);
+				else app.pendingIndex = 0;
 			}
 			app.synthBusy = false;
 			synthJobId = null;
 		}
 	}
 
-	// one /synth job, of one duration's requests: submitted, polled, and its
-	// takes kept as songs. False when a Cancel stopped it as it was sent.
-	async function synthJob(batch: SynthBatch, cancels: number): Promise<boolean> {
-		const { toSend, expanded } = batch;
+	// what a synth run sends besides its requests, taken once, as Synthesize
+	// is pressed, so a later job is sent as the first was whatever the form
+	// does meanwhile (cadenza-audio #1162)
+	interface SynthRun {
+		name: string;
+		format: string;
+		variant: string;
+		srcSongId: number | null;
+		refSongId: number | null;
+	}
 
-		// find source audio (cover/lego/repaint) and reference audio (timbre)
-		const srcSong = app.srcSongId != null ? app.songs.find((s) => s.id === app.srcSongId) : null;
-		const refSong = app.refSongId != null ? app.songs.find((s) => s.id === app.refSongId) : null;
-
+	function runOfForm(): SynthRun {
 		// extract DiT variant from model filename
 		// "acestep-v15-xl-turbo-Q8_0.gguf" -> "xl-turbo"
 		const model = String(app.request.synth_model || '');
 		const vm = model.match(/^acestep-v15-(.+?)-(Q\d.*|BF16)\.gguf$/);
-		const variant = vm ? vm[1] : '';
-		const baseName = app.name || 'Untitled';
-
-		// submit job, poll until done, fetch result. When the source song
-		// or timbre reference already carries cached latents, we upload
-		// those instead of the audio: the server skips the matching VAE
-		// encode entirely.
-		const jobId =
-			srcSong || refSong
-				? await synthSubmitWithAudio(
-						toSend,
-						srcSong?.latents ? null : (srcSong?.audio ?? null),
-						srcSong?.latents ?? null,
-						refSong?.latents ? null : (refSong?.audio ?? null),
-						refSong?.latents ?? null,
-						app.format
-					)
-				: await synthSubmit(toSend, app.format);
-		// sent: a finished LM job's kept result is not resumed over the form
-		// after the form has gone (#1344)
-		clearFinishedLmJob();
-		synthJobId = jobId;
-		// a Cancel pressed while it uploaded: stopped now, its id known, and
-		// no key left for a reload to resume
-		if (app.synthCancels !== cancels) {
-			await cancelJob(jobId);
-			toast('Cancelled');
-			return false;
-		}
-		saveJob('synth', {
-			id: jobId,
-			name: baseName,
+		return {
+			name: app.name || 'Untitled',
 			format: app.format,
-			variant,
-			tracks: expanded.map((r) => ({
+			variant: vm ? vm[1] : '',
+			srcSongId: app.srcSongId ?? null,
+			refSongId: app.refSongId ?? null
+		};
+	}
+
+	function runOfJob(job: PendingJob): SynthRun {
+		return {
+			name: job.name,
+			format: job.format,
+			variant: job.variant,
+			srcSongId: job.srcSongId ?? null,
+			refSongId: job.refSongId ?? null
+		};
+	}
+
+	// a job's takes, kept as songs; each new song's id set
+	async function keepTakes(
+		audios: Blob[],
+		latents: (Blob | null)[],
+		tracks: PendingJob['tracks'],
+		run: { name: string; format: string }
+	): Promise<Song[]> {
+		const now = Date.now();
+		const kept: Song[] = [];
+		for (let i = audios.length - 1; i >= 0; i--) {
+			const t = tracks[i] || {
+				caption: '',
+				seed: 0,
+				duration: 0,
+				task: '',
+				request: { caption: '' }
+			};
+			const song = {
+				name: run.name,
+				format: run.format,
+				created: now + i,
+				caption: t.caption,
+				seed: t.seed,
+				duration: t.duration,
+				request: t.request,
+				audio: audios[i],
+				latents: latents[i]
+			} as Song;
+			song.id = await putSong(song);
+			kept.push(song);
+		}
+		return kept;
+	}
+
+	// a run's jobs, one per group, in turn: each submitted, polled, and its
+	// takes kept, its key saved with the groups still to send, so a reload
+	// goes on with them. A Cancel stops the rest; a card the run sends that
+	// was deleted meanwhile stops it, said. `done` is told each group made.
+	async function runSynthGroups(
+		groups: SynthBatch[],
+		run: SynthRun,
+		cancels: number,
+		done?: (group: number) => void
+	) {
+		for (const [g, { toSend, expanded }] of groups.entries()) {
+			// a Cancel pressed between two jobs stops the rest
+			if (app.synthCancels !== cancels) {
+				toast('Cancelled');
+				return;
+			}
+			// find source audio (cover/lego/repaint) and reference audio (timbre)
+			const card = (id: number | null) => (id != null ? app.songs.find((s) => s.id === id) : null);
+			const srcSong = card(run.srcSongId);
+			const refSong = card(run.refSongId);
+			if ((run.srcSongId != null && !srcSong) || (run.refSongId != null && !refSong)) {
+				throw new Error('A card this synth sends was deleted: the rest of it was not sent.');
+			}
+
+			// submit job, poll until done, fetch result. When the source song
+			// or timbre reference already carries cached latents, we upload
+			// those instead of the audio: the server skips the matching VAE
+			// encode entirely. A run of several durations sends them with
+			// each job, and an uncached one is decoded by each.
+			const jobId =
+				srcSong || refSong
+					? await synthSubmitWithAudio(
+							toSend,
+							srcSong?.latents ? null : (srcSong?.audio ?? null),
+							srcSong?.latents ?? null,
+							refSong?.latents ? null : (refSong?.audio ?? null),
+							refSong?.latents ?? null,
+							run.format
+						)
+					: await synthSubmit(toSend, run.format);
+			// sent: a finished LM job's kept result is not resumed over the form
+			// after the form has gone (#1344)
+			clearFinishedLmJob();
+			synthJobId = jobId;
+			// a Cancel pressed while it uploaded: stopped now, its id known, and
+			// no key left for a reload to resume
+			if (app.synthCancels !== cancels) {
+				await cancelJob(jobId);
+				toast('Cancelled');
+				return;
+			}
+			const tracks = expanded.map((r) => ({
 				caption: r.caption || '',
 				seed: r.seed || 0,
 				duration: r.duration || 0,
 				task: r.task_type || 'text2music',
 				request: r
-			}))
-		});
-		// as lmCall: a job that failed or was cancelled is none to resume
-		try {
-			await pollJob(jobId);
-		} catch (e) {
+			}));
+			saveJob('synth', { id: jobId, ...run, tracks, rest: groups.slice(g + 1) });
+			// as lmCall: a job that failed or was cancelled is none to resume
+			try {
+				await pollJob(jobId);
+			} catch (e) {
+				clearJob('synth');
+				throw e;
+			}
+			// done: a Cancel now has no job to stop
+			synthJobId = null;
+			const { audios, latents } = await jobResultBlobs(jobId);
 			clearJob('synth');
-			throw e;
+			// first take first, as the cards list them
+			app.songs.unshift(...(await keepTakes(audios, latents, tracks, run)).reverse());
+			done?.(g);
 		}
-		const { audios, latents } = await jobResultBlobs(jobId);
-		clearJob('synth');
-		synthJobId = null;
-
-		const now = Date.now();
-
-		for (let i = audios.length - 1; i >= 0; i--) {
-			const r = expanded[i];
-			const song = {
-				name: baseName,
-				format: app.format,
-				created: now + i,
-				caption: r.caption,
-				seed: r.seed || 0,
-				duration: r.duration || 0,
-				request: r,
-				audio: audios[i],
-				latents: latents[i]
-			} as Song;
-			song.id = await putSong(song);
-			app.songs.unshift(song);
-		}
-		return true;
 	}
 
 	function clearMetadata() {

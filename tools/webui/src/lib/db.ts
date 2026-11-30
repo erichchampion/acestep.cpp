@@ -60,7 +60,7 @@ export function deleteSong(id: number): Promise<void> {
 // pending jobs: saved before polling starts, cleared on completion.
 // stores the job ID and track metadata for proper SongCard creation.
 
-interface PendingJob {
+export interface PendingJob {
 	id: string;
 	name: string;
 	format: string;
@@ -72,6 +72,11 @@ interface PendingJob {
 		task: string;
 		request: AceRequest;
 	}>;
+	// a synth run's later jobs, one per duration, for a reload to go on with,
+	// and the cards it sends as source and reference (cadenza-audio #1162)
+	rest?: Array<{ toSend: AceRequest[]; expanded: AceRequest[] }>;
+	srcSongId?: number | null;
+	refSongId?: number | null;
 }
 
 export function saveJob(key: string, job: PendingJob | string) {
