@@ -151,6 +151,7 @@
 	);
 
 	function toggleInstrumental() {
+		if (formBusy()) return;
 		if (instrumental) {
 			app.request.lyrics = '';
 			app.request.vocal_language = '';
@@ -339,6 +340,12 @@
 			file
 				.text()
 				.then((text) => {
+					// an LM call or an understand took the form while the file was
+					// read: not written over (#1344)
+					if (formBusy()) {
+						toast('Busy: open the prompt again once the run ends');
+						return;
+					}
 					const parsed = parse(text) as any;
 
 					// optional title field: lets a LLM authored YAML/JSON pre-fill
@@ -376,6 +383,7 @@
 	// open audio file: create song card with audio only (no server call).
 	// use Scan on the card to analyze metadata.
 	async function openAudio(file: File, ext: string) {
+		const writes = app.formWrites;
 		const blob = new Blob([await file.arrayBuffer()], {
 			type: ext === 'wav' ? 'audio/wav' : 'audio/mpeg'
 		});
@@ -392,9 +400,9 @@
 		};
 		song.id = await putSong(song);
 		app.songs.unshift(song);
-		// the form's name, unless an LM call or an understand took the form
-		// meanwhile (#1344)
-		if (!formBusy()) app.name = name;
+		// the form's name, unless an LM call or an understand holds the form,
+		// or wrote it meanwhile (#1344)
+		if (!formBusy() && app.formWrites === writes) app.name = name;
 		toast('Opened: ' + name, 4000, true);
 	}
 
@@ -415,6 +423,7 @@
 		}
 		const latentsBlob = new Blob([buf], { type: 'application/octet-stream' });
 		const name = file.name.replace(/\.vae$/i, '') || 'Imported';
+		const writes = app.formWrites;
 		try {
 			const jobId = await vaeDecode(latentsBlob, app.request);
 			await pollJob(jobId);
@@ -433,9 +442,9 @@
 			};
 			song.id = await putSong(song);
 			app.songs.unshift(song);
-			// the form's name, unless an LM call or an understand took the form
-			// during the decode (#1344)
-			if (!formBusy()) app.name = name;
+			// the form's name, unless an LM call or an understand holds the form,
+			// or wrote it during the decode (#1344)
+			if (!formBusy() && app.formWrites === writes) app.name = name;
 			toast('Opened: ' + name, 4000, true);
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
@@ -602,8 +611,13 @@
 			// after the form has gone (#1344)
 			clearFinishedLmJob();
 			synthJobId = jobId;
-			// a Cancel pressed while it uploaded: stopped now, its id known
-			if (app.synthCancels !== cancels) await cancelJob(jobId).catch(() => {});
+			// a Cancel pressed while it uploaded: stopped now, its id known, and
+			// no key left for a reload to resume
+			if (app.synthCancels !== cancels) {
+				await cancelJob(jobId).catch(() => {});
+				toast('Cancelled');
+				return;
+			}
 			saveJob('synth', {
 				id: jobId,
 				name: baseName,
@@ -617,7 +631,13 @@
 					request: r
 				}))
 			});
-			await pollJob(jobId);
+			// as lmCall: a job that failed or was cancelled is none to resume
+			try {
+				await pollJob(jobId);
+			} catch (e) {
+				clearJob('synth');
+				throw e;
+			}
 			const { audios, latents } = await jobResultBlobs(jobId);
 			clearJob('synth');
 
@@ -793,7 +813,12 @@
 	<div class="section-title lyrics-header">
 		Lyrics
 		<label class="header-toggle" title="Set lyrics to [Instrumental] and language to unknown">
-			<input type="checkbox" checked={instrumental} onchange={toggleInstrumental} /> Instrumental
+			<input
+				type="checkbox"
+				checked={instrumental}
+				disabled={formBusy()}
+				onchange={toggleInstrumental}
+			/> Instrumental
 		</label>
 	</div>
 	<textarea

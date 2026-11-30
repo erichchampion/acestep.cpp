@@ -308,6 +308,8 @@
 			const jobId = await vaeEncode(song.audio, app.request);
 			await pollJob(jobId);
 			const latents = await jobResultLatents(jobId);
+			// the card deleted meanwhile: not written back (#1344)
+			if (!app.songs.some((s) => s.id === song.id)) return;
 			song.latents = latents;
 			await putSong($state.snapshot(song));
 		} catch (e: unknown) {
@@ -348,9 +350,11 @@
 		if (song.id == null) return;
 		if (app.refSongId === song.id) app.refSongId = null;
 		if (app.srcSongId === song.id) app.srcSongId = null;
-		await deleteSong(song.id);
+		// out of the list first, so a job of this card that ends during the
+		// delete finds it gone and writes nothing back (#1344)
 		const idx = app.songs.findIndex((s) => s.id === song.id);
 		if (idx >= 0) app.songs.splice(idx, 1);
+		await deleteSong(song.id);
 	}
 
 	// Deletes every non-favorite track in the list, regardless of which
@@ -358,13 +362,14 @@
 	// purge if it is not flagged favorite.
 	async function doRemoveNonFavorites() {
 		const victims = app.songs.filter((s) => !s.favorite);
+		// out of the list first, as doRemove (#1344)
+		app.songs = app.songs.filter((s) => s.favorite);
 		for (const s of victims) {
 			if (s.id == null) continue;
 			if (app.refSongId === s.id) app.refSongId = null;
 			if (app.srcSongId === s.id) app.srcSongId = null;
 			await deleteSong(s.id);
 		}
-		app.songs = app.songs.filter((s) => s.favorite);
 	}
 
 	// MM:SS:XX (hundredths) for current position
