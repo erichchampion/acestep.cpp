@@ -56,7 +56,12 @@ export const app = $state({
 	refSongId: null as number | null,
 	srcSongId: null as number | null,
 	srcRangeStart: null as number | null,
-	srcRangeEnd: null as number | null
+	srcRangeEnd: null as number | null,
+	// an LM call the form runs, and the understands song cards run: both
+	// write the form and the pending requests when they end, so neither
+	// starts while the other runs (cadenza-audio #1344). Not saved.
+	lmBusy: false,
+	scans: 0
 });
 
 let toastTimer = 0;

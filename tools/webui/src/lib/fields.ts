@@ -580,3 +580,14 @@ export function pickSections(
 	}
 	return out;
 }
+
+// How long an LM job's key is kept for a reload to resume: a finished job
+// whose result fetch failed keeps its key so the next load can read it, but
+// the server's job ids start over when it restarts, and the form moves on,
+// so a key past this, or one an older page saved with no time, is dropped
+// rather than resumed into the form (cadenza-audio #1344).
+export const KEPT_LM_JOB_MS = 60 * 60 * 1000;
+
+export function lmJobFresh(saved: number | undefined, now: number): boolean {
+	return typeof saved === 'number' && saved <= now && now - saved <= KEPT_LM_JOB_MS;
+}
