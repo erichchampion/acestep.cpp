@@ -241,6 +241,8 @@ the first request with one. Each take keeps its own seed, caption,
 lyrics, metas, codes, synth_batch_size and mp3_bitrate; the longest codes
 set the batch's length.
 A batch still runs at its first request's duration (cadenza-audio #1162).
+A duration short of one latent frame (0.04 s), where it sets the length, is
+refused (cadenza-audio #1351).
 
 Transform an existing song with `--src-audio` (no LLM needed). A task that takes no source (text2music) runs without one, as the engine runs it: `ace-synth` warns and leaves `--src-audio` unread, and `ace-server`'s `/synth` warns in its log once the batch passes and reads neither an `audio` nor a `src_latents` part. Unread means unchecked too: a missing path, or an empty, undecodable or oversized part, is not refused for such a task (cadenza-audio #1157):
 

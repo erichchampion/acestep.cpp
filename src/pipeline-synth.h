@@ -106,6 +106,7 @@ inline constexpr int kAceSynthMaxTakes = ACE_SYNTH_MAX_TAKES;
     X(CaptionRequired, "caption is required")                                                                        \
     X(RegionNonfinite, "a region bound is not a finite number")                                                      \
     X(CodesEmpty, "audio_codes holds no code")                                                                       \
+    X(DurationNoFrame, "the duration covers no latent frame")                                                        \
     X(DiffersIn, ACE_REFUSAL_DIFFERS_IN)                                                                             \
     X(SourceRequired, "the task requires source audio or latents, and none was given")                               \
     X(RunBatch, "a run takes a synth and 1.." ACE_REFUSAL_STR(ACE_SYNTH_MAX_TAKES) " requests")                      \
@@ -411,12 +412,14 @@ bool ace_synth_request_missing_caption(const AceRequest * req);
 // requests that differ in a setting the batch shares, read from its first
 // request alone: the steps, schedule, solver, models, output and the like,
 // and the region, track and cover knobs where the task reads them, and for
-// a text2music whether it has codes (#1159); a region bound that is no
+// a text2music whether it has codes (#1159); a duration short of one latent
+// frame, where it sets the length (#1351), and a region bound that is no
 // number, in any request of a task that reads a region (the table's
-// reads_region), is said as that (kAceRefusalRegionNonfinite). A take's own
-// may differ: seed, caption, lyrics, metas, its codes, synth_batch_size,
-// mp3_bitrate, and the LM's fields; duration is #1162's. run_task asks it
-// first, and the tools before a run, so each says the same refusal.
+// reads_region), are each said as that (kAceRefusalDurationNoFrame,
+// kAceRefusalRegionNonfinite). A take's own may differ: seed, caption,
+// lyrics, metas, its codes, synth_batch_size, mp3_bitrate, and the LM's
+// fields; duration is #1162's. run_task asks it first, and the tools before
+// a run, so each says the same refusal.
 // `why`, when given, says which and why; it is left as it was for a batch
 // that passes. `planned`: the batch is still to be planned, and its later
 // requests take their caption from the plan of its first, so only the

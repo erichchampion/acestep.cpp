@@ -1048,6 +1048,15 @@ static const char * request_own_fault(const AceRequest & req, const SynthTask & 
     if (!task.needs_source && !req.audio_codes.empty() && !ops_codes_given(req.audio_codes)) {
         return kAceRefusalCodesEmpty;
     }
+    // A duration that sets the run's length, short of one latent frame: a
+    // run of no frames, refused by itself (cadenza-audio #1351). The run asks
+    // this rule first, so none reaches ops_resolve_T. Codes or a source set
+    // the length otherwise, and an unset duration (0 or less) is the
+    // default's.
+    if (!task.needs_source && !ops_codes_given(req.audio_codes) && req.duration > 0.0f &&
+        sec_latent_frame(req.duration) < 1) {
+        return kAceRefusalDurationNoFrame;
+    }
     // A region the task always runs whose own end is at or before its
     // start: empty by the request alone, so refused before any job or
     // source, as prepare_region refuses it after (cadenza-audio #1193). An
@@ -1229,10 +1238,10 @@ static AceSynthJob * run_task(AceSynth *             ctx,
     // bound that is no number for a task that reads one (the table's
     // reads_region: the engine's one check of it, #1150), a repaint's own
     // inverted region and a length its duration or codes set past the most
-    // (#1193), a setting the batch shares that differs; the rule the tools
-    // ask too (#1123) -- and a task that works from a source given none
-    // (the table's needs_source). A task that takes no source given one is
-    // warned of.
+    // (#1193), a duration short of one frame (#1351), a setting the batch
+    // shares that differs; the rule the tools ask too (#1123) -- and a task
+    // that works from a source given none (the table's needs_source). A task
+    // that takes no source given one is warned of.
     set_test_last_cover(kCoverRecordUnset);
     ace_test_reset_last_timbre();
     set_test_last_task({ "", false });
