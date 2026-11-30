@@ -483,6 +483,33 @@ export function batchMax(maxTakes: number | undefined, compositions: number): nu
 		: Math.max(1, Math.floor(maxTakes / Math.max(1, compositions)));
 }
 
+// the pending requests grouped by duration, each group the indices of its
+// requests in order, the groups in the order each duration first comes: a
+// text2music batch has one duration, and the server refuses one whose
+// requests differ in it (cadenza-audio #1162), so synthesize() sends a
+// /synth per group. Compared as the engine compares it, as a float; any
+// duration of 0 or less is the server's default, one group, not copied
+// here. A task the table says works from a source runs at its source's
+// length whatever its duration says: one group. So is a task no row is
+// listed for, the server's to judge.
+export function durationGroups(
+	pending: AceRequest[],
+	task: string,
+	tasks: readonly AceTaskInfo[] | undefined
+): number[][] {
+	const row = taskRow(tasks, task);
+	if (!row || row.needs_source) return [pending.map((_, i) => i)];
+	const groups = new Map<number | 'default', number[]>();
+	for (const [i, p] of pending.entries()) {
+		const d = num(p.duration);
+		const key = d != null && d > 0 ? Math.fround(d) : 'default';
+		const group = groups.get(key);
+		if (group) group.push(i);
+		else groups.set(key, [i]);
+	}
+	return [...groups.values()];
+}
+
 // build a /synth batch from the pending requests and the form, or say why
 // it cannot be sent (cadenza-audio #1175). Every request takes the form's
 // synth sections (batchRequest); each its own seed, `seed()` when the form
@@ -494,14 +521,19 @@ export function batchMax(maxTakes: number | undefined, compositions: number): nu
 // engine's table says takes no source, by the rows /props lists, and with
 // none listed the server says it (#1124); so is a batch past the takes cap
 // /props says (`maxTakes`), which the server refuses too, and any batch
-// given no cap (#1182).
+// given no cap (#1182). So is a duration that sets a take's length and is
+// short of one latent frame, by the frame rule /props gives (`rule`), as
+// the server refuses it (#1351); with no rule, the server says it. The
+// batch's requests are sent as they are, so give it one duration's
+// (durationGroups).
 export function buildSynthBatch(
 	pending: AceRequest[],
 	form: AceRequest,
 	adapters: readonly string[] | undefined,
 	seed: () => number,
 	tasks: readonly AceTaskInfo[] | undefined,
-	maxTakes: number | undefined
+	maxTakes: number | undefined,
+	rule?: FrameRule
 ): SynthBatch | string {
 	// whole, as the server reads it, and 1 at least
 	const synthBatch = Math.max(1, whole(num(form.synth_batch_size)) ?? 1);
@@ -528,6 +560,21 @@ export function buildSynthBatch(
 		}
 		if (given.some(Boolean) && !given.every(Boolean)) {
 			return 'Some compositions carry audio codes and some do not: give every one its codes, or clear them all.';
+		}
+		// a duration the length is read from -- no codes -- under one frame,
+		// floored as the engine floors it (sec_latent_frame), in a float
+		const noFrame = (p: AceRequest, i: number) => {
+			const d = num(p.duration);
+			return (
+				rule != null &&
+				!given[i] &&
+				d != null &&
+				d > 0 &&
+				Math.floor(Math.fround(d) * Math.fround(rule.fps) + rule.slack) < 1
+			);
+		};
+		if (pending.some(noFrame)) {
+			return "A composition's duration is too short to make anything: give it a longer one.";
 		}
 	}
 	// the server's cap on a batch's takes, as /props says it (cli.max_takes),

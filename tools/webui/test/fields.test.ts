@@ -25,6 +25,7 @@ import {
 	takesCapOf,
 	buildSparse,
 	buildSynthBatch,
+	durationGroups,
 	SEED_MAX,
 	codesOf,
 	holdsCode,
@@ -758,6 +759,62 @@ expect('no adapter is none', keptAdapter(undefined, undefined) === undefined);
 	expect('a key far in the future is stale', !lmJobFresh(now + KEPT_LM_JOB_MS + 1, now));
 }
 
+// A text2music batch has one duration, so the requests are sent as one
+// /synth per duration, in the order each first comes; an unset one is the
+// server's default, one group; a source task, or one no row is listed for,
+// groups whole (cadenza-audio #1162).
+{
+	const of = (...d: (number | undefined)[]) => d.map((duration) => ({ caption: 'c', duration }));
+	const groups = (
+		p: AceRequest[],
+		task = 'text2music',
+		t: readonly AceTaskInfo[] | undefined = tasks
+	) => JSON.stringify(durationGroups(p, task, t));
+	expect('one duration, one group', groups(of(30, 30, 30)) === '[[0,1,2]]', groups(of(30, 30, 30)));
+	expect(
+		'three durations, three groups in order',
+		groups(of(120, 90, 120, 60)) === '[[0,2],[1],[3]]',
+		groups(of(120, 90, 120, 60))
+	);
+	expect('unset and 0 are the default', groups(of(undefined, 0, -1)) === '[[0,1,2]]');
+	expect('as a float: 30.0000001 is 30', groups(of(30, 30.0000001)) === '[[0,1]]');
+	expect('a cover groups whole', groups(of(30, 60), 'cover') === '[[0,1]]');
+	expect('no rows: one group', groups(of(30, 60), 'text2music', []) === '[[0,1]]');
+}
+// A duration that sets the length short of one latent frame is refused as
+// the server refuses it, by /props' frame rule, and not without one; codes
+// set the length, so a short duration with them is sent (#1351).
+{
+	const frames = frameRuleOf({ cli: { latent_fps: 25, frame_slack: 0.01 } })!;
+	const short = [{ caption: 'c', duration: 0.02 }];
+	const refused = buildSynthBatch(short, form, [], seed, tasks, 9, frames);
+	expect(
+		'a 0.02 s duration is refused',
+		typeof refused === 'string' && /too short/.test(refused),
+		refused
+	);
+	expect(
+		'one frame is sent',
+		typeof buildSynthBatch([{ caption: 'c', duration: 0.04 }], form, [], seed, tasks, 9, frames) !==
+			'string'
+	);
+	expect(
+		'no rule: the server says it',
+		typeof buildSynthBatch(short, form, [], seed, tasks, 9) !== 'string'
+	);
+	expect(
+		'codes set the length',
+		typeof buildSynthBatch(
+			[{ caption: 'c', duration: 0.02, audio_codes: '1,2' }],
+			form,
+			[],
+			seed,
+			tasks,
+			9,
+			frames
+		) !== 'string'
+	);
+}
 if (failed) {
 	console.error(`${failed} failed`);
 	process.exit(1);
