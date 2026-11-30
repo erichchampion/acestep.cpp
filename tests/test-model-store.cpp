@@ -2361,6 +2361,14 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
                         frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
                 rc = 1;
             }
+            // None: the silence frame alone, its first float a number, no
+            // second or third segment.
+            if (!frames && (!std::isfinite(ace_test_last_timbre_segment_head(0)) ||
+                            !std::isnan(ace_test_last_timbre_segment_head(1)) ||
+                            !std::isnan(ace_test_last_timbre_segment_head(2)))) {
+                fprintf(stderr, "[Test] FAIL: no reference did not read the silence frame alone\n");
+                rc = 1;
+            }
             for (int k = 0; frames && k < 3; k++) {
                 if (ace_test_last_timbre_segment_head(k) != (float) c.heads[k]) {
                     fprintf(stderr, "[Test] FAIL: ref_latents of %d frames: segment %d starts at frame %.0f, want %d\n",

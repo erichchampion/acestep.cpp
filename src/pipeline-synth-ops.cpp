@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -457,7 +458,7 @@ bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float>
 }
 
 static std::atomic<int>   g_test_last_timbre_frames{ -1 };
-static std::atomic<float> g_test_last_timbre_heads[ACE_TIMBRE_SEGMENTS];
+static std::atomic<float> g_test_last_timbre_heads[ACE_TIMBRE_SEGMENTS] = { NAN, NAN, NAN };
 
 int ace_test_last_timbre_frames() {
     return g_test_last_timbre_frames.load();
