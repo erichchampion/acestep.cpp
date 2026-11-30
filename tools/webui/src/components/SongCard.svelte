@@ -249,6 +249,8 @@
 					await putSong($state.snapshot(song));
 				}
 			}
+			// deleted during that write: not read into the form
+			if (!app.songs.some((s) => s.id === song.id)) return;
 			app.name = song.name;
 			// the understood content in the form, its settings the form's, and
 			// the pending requests that content alone (#1182)
@@ -354,7 +356,13 @@
 		// delete finds it gone and writes nothing back (#1344)
 		const idx = app.songs.findIndex((s) => s.id === song.id);
 		if (idx >= 0) app.songs.splice(idx, 1);
-		await deleteSong(song.id);
+		try {
+			await deleteSong(song.id);
+		} catch (e: unknown) {
+			// still stored: back in the list, as it will be on a reload
+			if (idx >= 0) app.songs.splice(idx, 0, song);
+			toast(e instanceof Error ? e.message : String(e));
+		}
 	}
 
 	// Deletes every non-favorite track in the list, regardless of which
@@ -368,7 +376,13 @@
 			if (s.id == null) continue;
 			if (app.refSongId === s.id) app.refSongId = null;
 			if (app.srcSongId === s.id) app.srcSongId = null;
-			await deleteSong(s.id);
+			try {
+				await deleteSong(s.id);
+			} catch (e: unknown) {
+				// still stored: back in the list, and the rest go on
+				app.songs = [...app.songs, s];
+				toast(e instanceof Error ? e.message : String(e));
+			}
 		}
 	}
 

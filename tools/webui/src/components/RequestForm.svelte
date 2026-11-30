@@ -201,12 +201,16 @@
 	async function cancelLm() {
 		app.lmCancels++;
 		const ids = [lmJobId, ...app.understandJobs].filter((id): id is string => id != null);
-		await Promise.all(ids.map((id) => cancelJob(id).catch(() => {})));
+		const said = (e: unknown) => toast(e instanceof Error ? e.message : String(e));
+		await Promise.all(ids.map((id) => cancelJob(id).catch(said)));
 	}
 
 	async function cancelSynth() {
 		app.synthCancels++;
-		if (synthJobId) await cancelJob(synthJobId).catch(() => {});
+		if (synthJobId)
+			await cancelJob(synthJobId).catch((e: unknown) =>
+				toast(e instanceof Error ? e.message : String(e))
+			);
 	}
 
 	// on mount: resume polling for any pending jobs in localStorage.
@@ -313,8 +317,10 @@
 		URL.revokeObjectURL(url);
 	}
 
+	// Open is never held: an audio or .vae file only adds a card (its name
+	// guarded at its end), and a prompt file checks the form is free once it
+	// is read (#1344)
 	function importJson() {
-		if (formBusy()) return;
 		fileInput.click();
 	}
 
@@ -383,7 +389,9 @@
 	// open audio file: create song card with audio only (no server call).
 	// use Scan on the card to analyze metadata.
 	async function openAudio(file: File, ext: string) {
-		const writes = app.formWrites;
+		// the form's name as Open found it: renamed at the end only if nothing
+		// -- an understand, the user's typing -- named it meanwhile (#1344)
+		const named = app.name;
 		const blob = new Blob([await file.arrayBuffer()], {
 			type: ext === 'wav' ? 'audio/wav' : 'audio/mpeg'
 		});
@@ -401,8 +409,8 @@
 		song.id = await putSong(song);
 		app.songs.unshift(song);
 		// the form's name, unless an LM call or an understand holds the form,
-		// or wrote it meanwhile (#1344)
-		if (!formBusy() && app.formWrites === writes) app.name = name;
+		// or something named it meanwhile (#1344)
+		if (!formBusy() && app.name === named) app.name = name;
 		toast('Opened: ' + name, 4000, true);
 	}
 
@@ -411,6 +419,7 @@
 	// Same final shape as openAudio plus the latents attached, so cover-nofsq
 	// against this card skips the VAE encode from the very first run.
 	async function openLatents(file: File) {
+		const named = app.name; // as openAudio's
 		const buf = await file.arrayBuffer();
 		if (buf.byteLength === 0 || buf.byteLength % 256 !== 0) {
 			toast('Invalid .vae file: size must be a multiple of 256 bytes (64 channels x f32)');
@@ -423,7 +432,6 @@
 		}
 		const latentsBlob = new Blob([buf], { type: 'application/octet-stream' });
 		const name = file.name.replace(/\.vae$/i, '') || 'Imported';
-		const writes = app.formWrites;
 		try {
 			const jobId = await vaeDecode(latentsBlob, app.request);
 			await pollJob(jobId);
@@ -443,8 +451,8 @@
 			song.id = await putSong(song);
 			app.songs.unshift(song);
 			// the form's name, unless an LM call or an understand holds the form,
-			// or wrote it during the decode (#1344)
-			if (!formBusy() && app.formWrites === writes) app.name = name;
+			// or something named it during the decode (#1344)
+			if (!formBusy() && app.name === named) app.name = name;
 			toast('Opened: ' + name, 4000, true);
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
@@ -496,8 +504,13 @@
 			req.audio_codes = '';
 			const jobId = await fn(req);
 			lmJobId = jobId;
-			// a Cancel pressed while it was sent: stopped now, its id known
-			if (app.lmCancels !== cancels) await cancelJob(jobId).catch(() => {});
+			// a Cancel pressed while it was sent: stopped now, its id known, and
+			// no key saved for a reload to resume, as a synth's
+			if (app.lmCancels !== cancels) {
+				await cancelJob(jobId);
+				toast('Cancelled');
+				return;
+			}
 			saveLmJob({ id: jobId, lm_model: req.lm_model });
 			// a job that failed or was cancelled is none to resume; one that
 			// finished keeps its key until its result is read, so a fetch
@@ -614,7 +627,7 @@
 			// a Cancel pressed while it uploaded: stopped now, its id known, and
 			// no key left for a reload to resume
 			if (app.synthCancels !== cancels) {
-				await cancelJob(jobId).catch(() => {});
+				await cancelJob(jobId);
 				toast('Cancelled');
 				return;
 			}
@@ -707,7 +720,6 @@
 	<div class="toolbar">
 		<button
 			type="button"
-			disabled={formBusy()}
 			onclick={importJson}
 			title="Open JSON/YAML prompt, MP3, WAV or VAE latents"><FolderOpen size={14} /> Open</button
 		>

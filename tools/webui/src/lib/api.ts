@@ -190,8 +190,11 @@ export async function jobResultUnderstand(id: string): Promise<UnderstandResult>
 }
 
 // POST /job?id=X&cancel=1: cancel a specific job
+// A cancel the server didn't take throws, for the caller to say: a job it
+// still runs is not reported as cancelled (cadenza-audio #1344).
 export async function cancelJob(id: string): Promise<void> {
-	await fetch(`job?id=${encodeURIComponent(id)}&cancel=1`, { method: 'POST' });
+	const res = await fetch(`job?id=${encodeURIComponent(id)}&cancel=1`, { method: 'POST' });
+	if (!res.ok) throw new Error(`Cancel failed: ${res.status}`);
 }
 
 // Raw part of a multipart/mixed response. Each part carries its own

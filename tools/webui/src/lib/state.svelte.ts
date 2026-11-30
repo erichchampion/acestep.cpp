@@ -71,10 +71,7 @@ export const app = $state({
 	// one pressed before its job had an id -- while its request uploads --
 	// cancels the job the moment the id comes (#1344)
 	lmCancels: 0,
-	synthCancels: 0,
-	// setRequest's writes, counted: a late end -- Open's decode -- names the
-	// form only if none came while it waited (#1344)
-	formWrites: 0
+	synthCancels: 0
 });
 
 let toastTimer = 0;
@@ -98,7 +95,6 @@ export function setRequest(incoming: AceRequest) {
 	if (!incoming.vae) incoming.vae = app.request.vae;
 	if (incoming.use_cot_caption === undefined) incoming.use_cot_caption = true;
 	app.request = incoming;
-	app.formWrites++;
 	app.srcRangeStart = incoming.repainting_start ?? null;
 	app.srcRangeEnd = incoming.repainting_end ?? null;
 }
