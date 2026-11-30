@@ -1425,6 +1425,34 @@ static int scenario_task_table() {
                 rc = 1;
             }
         }
+        // A duration short of one latent frame sets a run of none: refused by
+        // its own request; one frame runs, and so do codes or a source that
+        // set the length whatever the duration says (cadenza-audio #1351).
+        const float frame_sec = latent_frames_sec(1);
+        for (const auto & [task, duration, with_codes, refused] : {
+                 std::tuple{ "text2music", 0.02f,     false, true  },
+                 std::tuple{ "text2music", frame_sec, false, false },
+                 std::tuple{ "text2music", 0.02f,     true,  false },
+                 std::tuple{ "cover",      0.02f,     false, false },
+        }) {
+            AceRequest r[2];
+            for (AceRequest & q : r) {
+                request_init(&q);
+                q.task_type   = task;
+                q.caption     = "lofi";
+                q.duration    = duration;
+                q.audio_codes = with_codes ? codes(4) : "";
+            }
+            AceSynthBatchRefusal why;
+            const bool           said = ace_synth_batch_refused(r, 2, &why);
+            if (said != refused ||
+                (said && (why.request != 0 || !why.reason || strcmp(why.reason, kAceRefusalDurationNoFrame)))) {
+                fprintf(stderr, "[Test] FAIL: a %s of %.3f s%s: refused %d (%d: %s), want %d\n", task, duration,
+                        with_codes ? " with codes" : "", said, why.request,
+                        said && why.reason ? why.reason : "no reason", refused);
+                rc = 1;
+            }
+        }
         one.task_type = "cover";
         one.duration  = latent_frames_sec(ACE_MAX_LATENT_FRAMES) + 60.0f;
         if (ace_synth_batch_refused(&one, 1, nullptr)) {
