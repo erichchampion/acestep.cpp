@@ -505,9 +505,13 @@ int ace_test_encode_passes();
 
 // Tests only: the timbre frames the last run's ops_encode_timbre read --
 // its reference cropped or repeated to the three segments, the silence
-// frame for none -- or -1 before any run: a run given latents hands none
-// back, so this is how a test sees their crop (cadenza-audio #1173).
-int ace_test_last_timbre_frames();
+// frame for none -- or -1 for a run that reached no timbre encode (reset
+// when a run starts): a run given latents hands none back, so this is how
+// a test sees their crop (cadenza-audio #1173). With it, the first float
+// of segment `k` (0..2) of what was read, NaN for none.
+int   ace_test_last_timbre_frames();
+float ace_test_last_timbre_segment_head(int k);
+void  ace_test_reset_last_timbre();
 
 // Tests only: what the last run made of the request's cover knobs -- the
 // strength and noise it ran with, whether it built the switch to a non-cover
