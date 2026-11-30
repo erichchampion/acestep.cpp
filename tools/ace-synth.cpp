@@ -30,7 +30,8 @@ static void usage(const char * prog) {
             "Usage: %s --models <dir> --request <json...> [options]\n\n"
             "Required:\n"
             "  --models <dir>          Directory of GGUF model files\n"
-            "  --request <json...>     One or more request JSONs (from ace-lm --request)\n\n"
+            "  --request <json...>     One or more request JSONs (from ace-lm --request), run as one\n"
+            "                          batch: a text2music batch has one duration\n\n"
             "Optional:\n"
             "  --adapters <dir>        Directory of adapter files (enables JSON adapter field)\n"
             "  --src-audio <path>      Source audio (WAV or MP3)\n"
@@ -291,8 +292,8 @@ static int synth_main(int argc, char ** argv) {
         ref_len = T_audio;
         // Held as what the timbre encode reads, not the whole decode
         // (cadenza-audio #1173).
-        ref_interleaved = ref_interleaved ? timbre_crop_samples(ref_interleaved, ref_len) : nullptr;
-        if (!ref_interleaved) {
+        ref_interleaved = timbre_crop_samples(ref_interleaved, ref_len);
+        if (!ref_interleaved && T_audio > 0) {
             fprintf(stderr, "[Ace-Synth] FATAL: out of memory reading --ref-audio %s\n", ref_audio_path);
             free(src_interleaved);
             return 1;

@@ -437,38 +437,43 @@ bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float>
     if (!in || n <= 0 || width <= 0 || seg <= 0 || n == 3 * seg) {
         return false;
     }
+    out.resize((size_t) 3 * seg * width);
+    timbre_crop_into(in, n, width, seg, out.data());
+    return true;
+}
+
+void timbre_crop_into(const float * in, int n, int width, int seg, float * out) {
     // Shorter, it is repeated until it is three segments long at least, as
     // upstream repeats it (#1172): frame i of the repeat is in's i % n.
     const int total    = n < 3 * seg ? n * ((3 * seg + n - 1) / n) : n;
     // Upstream's thirds: the first two total / 3 frames each, the last the rest.
     const int third    = total / 3;
     const int starts[] = { (third - seg) / 2, third + (third - seg) / 2, 2 * third + ((total - 2 * third) - seg) / 2 };
-    out.resize((size_t) 3 * seg * width);
     for (int i = 0; i < 3; i++) {
         // In runs that don't wrap: one copy each for a long reference, one a
         // repeat for a short one.
         for (int f = 0; f < seg;) {
             const int pos = (starts[i] + f) % n, run = std::min(seg - f, n - pos);
             std::copy(in + (size_t) pos * width, in + (size_t) (pos + run) * width,
-                      out.begin() + ((size_t) i * seg + f) * width);
+                      out + ((size_t) i * seg + f) * width);
             f += run;
         }
     }
-    return true;
 }
 
 float * timbre_crop_samples(float * in, int & len) {
-    std::vector<float> cropped;
-    if (!timbre_crop(in, len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, cropped)) {
+    // No longer than the read: held as it is, the encode's repeat its own.
+    if (!in || len <= ACE_TIMBRE_READ_SAMPLES) {
         return in;
     }
-    free(in);
-    float * out = (float *) malloc(cropped.size() * sizeof(float));
-    if (!out) {
-        return nullptr;
+    float * out = (float *) malloc((size_t) ACE_TIMBRE_READ_SAMPLES * ACE_AUDIO_CHANNELS * sizeof(float));
+    if (out) {
+        timbre_crop_into(in, len, ACE_AUDIO_CHANNELS, ACE_TIMBRE_SEGMENT_SAMPLES, out);
+        fprintf(stderr, "[Timbre] reference: %.1fs, cropped to %.1fs, the read\n", samples_sec(len),
+                samples_sec(ACE_TIMBRE_READ_SAMPLES));
+        len = ACE_TIMBRE_READ_SAMPLES;
     }
-    std::copy(cropped.begin(), cropped.end(), out);
-    len = ACE_TIMBRE_READ_SAMPLES;
+    free(in);
     return out;
 }
 
@@ -536,7 +541,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
         std::vector<float> cropped;
         const float *      audio = ref.audio;
         int                len   = ref.len;
-        if (timbre_crop(ref.audio, ref.len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, cropped)) {
+        if (timbre_crop(ref.audio, ref.len, ACE_AUDIO_CHANNELS, ACE_TIMBRE_SEGMENT_SAMPLES, cropped)) {
             audio = cropped.data();
             len   = ACE_TIMBRE_READ_SAMPLES;
             fprintf(stderr, "[Encode-Timbre] ref_audio: %.1fs, %s to %.1fs\n", samples_sec(ref.len),

@@ -65,6 +65,10 @@ int ops_resolve_T(const AceSynth * ctx, SynthState & s);
 // whole -- its crop is itself -- as is an empty one: false, `out` untouched.
 bool timbre_crop(const float * in, int n, int width, int seg, std::vector<float> & out);
 
+// timbre_crop's crop of a reference that is not read whole (n > 0 and not
+// 3 * seg frames), written to `out`, 3 * seg * width floats the caller holds.
+void timbre_crop_into(const float * in, int n, int width, int seg, float * out);
+
 // Upstream's segment: 10 s, in samples and in latent frames; a reference
 // reads three of them, one from each third -- what the encode reads of any
 // reference, cropped or repeated to it, and what cadenza-audio's memory plan
@@ -75,12 +79,13 @@ inline constexpr int ACE_TIMBRE_SEGMENTS        = 3;
 inline constexpr int ACE_TIMBRE_READ_SAMPLES    = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_SAMPLES;
 
 // A reference's interleaved stereo samples, malloc'd, cut to what its timbre
-// encode reads (timbre_crop at ACE_TIMBRE_SEGMENT_SAMPLES): `in` is freed and
-// the crop returned, with `len` its samples -- ACE_TIMBRE_READ_SAMPLES -- or
-// `in` returned as it was when it is read whole. The encode then reads the
-// crop whole, so a take is the same as from the whole reference. For the
-// tools, so a job holds 30 s of a reference, not an hour's decode
-// (cadenza-audio #1173). NULL, with `in` freed, if the crop can't be had.
+// encode reads (timbre_crop at ACE_TIMBRE_SEGMENT_SAMPLES): one longer than
+// the read has `in` freed and the crop returned, with `len` its samples,
+// ACE_TIMBRE_READ_SAMPLES; one no longer is returned as it was, for the
+// encode to repeat as it repeats any. The encode then reads the crop whole,
+// so a take is the same as from the whole reference. For the tools, so a
+// job holds 30 s of a reference, not an hour's decode (cadenza-audio #1173).
+// NULL, with `in` freed, if the crop can't be had.
 float * timbre_crop_samples(float * in, int & len);
 
 // Encode timbre from the reference: its latents when given, else its audio

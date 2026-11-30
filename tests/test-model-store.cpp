@@ -984,24 +984,26 @@ static int scenario_timbre_crop() {
     // Short latents through the repeat (cadenza-audio #1180): 3 frames twice
     // over, 6, thirds of 2, each segment at its third's start.
     want("short latents, 64 floats a frame", 3, 64, 2, { 0, 2, 4 });
-    // The tools' cut of a reference's samples (cadenza-audio #1173): the
-    // encode's own crop, which it then reads whole -- for a long reference
-    // and a short one -- and a reference of exactly the read returned as is.
+    // The tools' cut of a reference's samples (cadenza-audio #1173): one
+    // longer than the read cut to the encode's own crop, which the encode
+    // then reads whole; one no longer held as it is, the encode's repeat its
+    // own.
     for (const int n : { ACE_TIMBRE_READ_SAMPLES + 12345, ACE_TIMBRE_SEGMENT_SAMPLES / 2, ACE_TIMBRE_READ_SAMPLES }) {
-        float * in = (float *) malloc((size_t) n * 2 * sizeof(float));
-        for (int i = 0; i < n * 2; i++) {
+        float * in = (float *) malloc((size_t) n * ACE_AUDIO_CHANNELS * sizeof(float));
+        for (int i = 0; i < n * ACE_AUDIO_CHANNELS; i++) {
             in[i] = (float) (i % 9973);
         }
+        const bool         cuts = n > ACE_TIMBRE_READ_SAMPLES;
         std::vector<float> want_crop;
-        const bool         crops = timbre_crop(in, n, 2, ACE_TIMBRE_SEGMENT_SAMPLES, want_crop);
-        const float *      was   = in;  // a crop may reuse its address
-        int                len   = n;
-        float *            out   = timbre_crop_samples(in, len);
+        timbre_crop(in, n, ACE_AUDIO_CHANNELS, ACE_TIMBRE_SEGMENT_SAMPLES, want_crop);
+        const float *      was = in;  // a cut may reuse its address
+        int                len = n;
+        float *            out = timbre_crop_samples(in, len);
         std::vector<float> again;
-        if (!out || len != ACE_TIMBRE_READ_SAMPLES || (!crops && out != was) ||
-            (crops && !std::equal(want_crop.begin(), want_crop.end(), out)) ||
-            timbre_crop(out, len, 2, ACE_TIMBRE_SEGMENT_SAMPLES, again)) {
-            fprintf(stderr, "[Test] FAIL: a reference of %d samples cut to %d, not the encode's read\n", n, len);
+        if (!out || len != (cuts ? ACE_TIMBRE_READ_SAMPLES : n) || (!cuts && out != was) ||
+            (cuts && (!std::equal(want_crop.begin(), want_crop.end(), out) ||
+                      timbre_crop(out, len, ACE_AUDIO_CHANNELS, ACE_TIMBRE_SEGMENT_SAMPLES, again)))) {
+            fprintf(stderr, "[Test] FAIL: a reference of %d samples held as %d, not as the encode reads it\n", n, len);
             rc = 1;
         }
         free(out);

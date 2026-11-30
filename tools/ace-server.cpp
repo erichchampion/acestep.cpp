@@ -1065,7 +1065,9 @@ static bool refuse_sourceless(httplib::Response &        res,
 // POST /synth
 // returns JSON {"id":"N"} immediately.
 // input:
-//   application/json body        -> single request {} or batch [{req0}, {req1}, ...]
+//   application/json body        -> single request {} or batch [{req0}, {req1}, ...]: a batch
+//                                   shares its first request's settings, and a text2music
+//                                   batch has one duration (cadenza-audio #1162)
 //   multipart/form-data          -> request part + optional audio or latents the batch shares
 //     part "request":     JSON text, one request {} or a batch [...] as the JSON body (#1328)
 //     part "audio":       source audio (WAV or MP3)
