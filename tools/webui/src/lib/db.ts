@@ -1,4 +1,5 @@
 import type { Song, AceRequest } from './types.js';
+import { lmJobFresh } from './fields.js';
 
 const DB_NAME = 'ace-songs';
 const DB_VERSION = 1;
@@ -114,24 +115,32 @@ export interface LmJob {
 	lm_model?: string;
 }
 
+// saved with the time it was, so a key kept past KEPT_LM_JOB_MS is dropped
 export function saveLmJob(job: LmJob) {
-	localStorage.setItem('ace-job-lm', JSON.stringify(job));
+	localStorage.setItem('ace-job-lm', JSON.stringify({ ...job, saved: Date.now() }));
 }
 
-// the saved LM job, an older page's bare id read as one with no model
+// the saved LM job, or none: one kept past KEPT_LM_JOB_MS, or saved by an
+// older page with no time -- a bare id among them -- is dropped, not
+// resumed into a form that has moved on (cadenza-audio #1344)
 export function loadLmJob(): LmJob | null {
 	const raw = localStorage.getItem('ace-job-lm');
 	if (!raw) return null;
+	let parsed: unknown = null;
 	try {
-		const parsed = JSON.parse(raw);
-		if (parsed && typeof parsed.id === 'string') {
-			return {
-				id: parsed.id,
-				lm_model: typeof parsed.lm_model === 'string' ? parsed.lm_model : undefined
-			};
-		}
+		parsed = JSON.parse(raw);
 	} catch {
-		// a bare id
+		// a bare id, saved with no time
 	}
-	return { id: raw };
+	const job = parsed as { id?: unknown; lm_model?: unknown; saved?: unknown } | null;
+	if (
+		!job ||
+		typeof job !== 'object' ||
+		typeof job.id !== 'string' ||
+		!lmJobFresh(typeof job.saved === 'number' ? job.saved : undefined, Date.now())
+	) {
+		clearJob('lm');
+		return null;
+	}
+	return { id: job.id, lm_model: typeof job.lm_model === 'string' ? job.lm_model : undefined };
 }

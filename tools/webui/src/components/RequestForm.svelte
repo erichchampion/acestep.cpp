@@ -60,9 +60,11 @@
 	import Dialog from './Dialog.svelte';
 	import DialogButton from './DialogButton.svelte';
 
-	let busyLm = $state(false);
 	let busySynth = $state(false);
-	let busy = $derived(busyLm || busySynth);
+	let busy = $derived(app.lmBusy || busySynth);
+	// what writes the form and the pending requests -- an LM call, Dice --
+	// waits for a card's understand too, which writes them as it ends (#1344)
+	let lmLocked = $derived(busy || app.scans > 0);
 	let fileInput: HTMLInputElement;
 	let saveFormatOpen = $state(false);
 
@@ -185,7 +187,7 @@
 			if (busySynth) {
 				const synthId = loadJobId('synth');
 				if (synthId) await cancelJob(synthId);
-			} else if (busyLm) {
+			} else if (app.lmBusy) {
 				const lmId = loadJobId('lm');
 				if (lmId) await cancelJob(lmId);
 			}
@@ -199,7 +201,7 @@
 		if (lmJob) {
 			const lmId = lmJob.id;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
-			busyLm = true;
+			app.lmBusy = true;
 			// as lmCall: a job that failed or was cancelled is cleared, and
 			// one whose result fetch fails keeps its key for the next load
 			pollJob(lmId)
@@ -218,7 +220,7 @@
 				})
 				.catch(() => {})
 				.finally(() => {
-					busyLm = false;
+					app.lmBusy = false;
 				});
 		}
 
@@ -446,7 +448,8 @@
 
 	// shared: call an LM endpoint via the job system and load results into the form.
 	async function lmCall(fn: (req: AceRequest) => Promise<string>) {
-		busyLm = true;
+		if (lmLocked) return;
+		app.lmBusy = true;
 		try {
 			const req = buildRequest();
 			req.audio_codes = '';
@@ -471,7 +474,7 @@
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
-			busyLm = false;
+			app.lmBusy = false;
 		}
 	}
 
@@ -503,6 +506,9 @@
 	// webui resolves seeds and predicts the expanded list for SongCard mapping.
 	async function synthesize() {
 		busySynth = true;
+		// a kept LM key -- a finished job whose result fetch failed -- is
+		// not resumed into the form after the form has been sent (#1344)
+		if (!app.lmBusy) clearJob('lm');
 		try {
 			savePending();
 			const reqs: AceRequest[] =
@@ -799,21 +805,21 @@
 	<div class="lm-row">
 		<button
 			type="button"
-			disabled={busy}
+			disabled={lmLocked}
 			onclick={dice}
 			title="Pick a random example from ACE-Step sample prompts. Use Inspire next to complete missing fields."
 			>Dice</button
 		>
 		<button
 			type="button"
-			disabled={busy}
+			disabled={lmLocked}
 			onclick={inspire}
 			title="Step 1: LM inference to generate metadata and lyrics from your caption. Next: Compose."
 			>Inspire</button
 		>
 		<button
 			type="button"
-			disabled={busy}
+			disabled={lmLocked}
 			onclick={format}
 			title="Step 1: LM inference to format existing lyrics for better generation quality. Next: Compose."
 			>Format</button
@@ -917,14 +923,14 @@
 	<div class="action-row">
 		<button
 			type="button"
-			disabled={busy}
+			disabled={lmLocked}
 			onclick={compose}
 			title="Step 2: LM inference to generate audio codes that drive the flow matching. Next: Synthesize."
 			>Compose</button
 		>
 		<button
 			type="button"
-			disabled={!busyLm}
+			disabled={!app.lmBusy}
 			onclick={cancelPipeline}
 			title="Cancel the active LM job">Cancel</button
 		>
