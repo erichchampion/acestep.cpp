@@ -8,6 +8,8 @@
 
 import {
 	adoptOldKey,
+	forgetInherited,
+	NO_STORE,
 	claimRuns,
 	newRunId,
 	runKey,
@@ -257,12 +259,13 @@ expect(
 	expect('an adopted key is resumed', seen.join() === 'legacy', seen);
 	expect('one adopt reads as nothing is dropped', keys(b, 'lm').length === 0);
 
-	// without locks, only a reload adopts: the old page's own tab
+	// only a reload adopts -- the old page's own tab -- locks or none: an
+	// older page still open elsewhere would be resumed twice
 	b.storage.setItem('ace-job-synth', JSON.stringify({ id: 'legacy' }));
-	await adoptOldKey<Job>('synth', page(b, { locks: false }), 'ace-job-synth', (raw) =>
-		JSON.parse(raw)
-	);
-	expect('no locks, no reload: not adopted', b.storage.getItem('ace-job-synth') !== null);
+	const json = (raw: string) => JSON.parse(raw);
+	await adoptOldKey<Job>('synth', page(b, { locks: false }), 'ace-job-synth', json);
+	await adoptOldKey<Job>('synth', page(b), 'ace-job-synth', json);
+	expect('no reload: not adopted', b.storage.getItem('ace-job-synth') !== null);
 }
 
 {
@@ -277,11 +280,13 @@ expect(
 	const closed = await startRun<Job>('synth', page(b), 1000);
 	closed.save({ id: 'closed' });
 	closed.end();
+	// one wait is 300 ms, two would be 600: the margin a busy runner's
+	// timers need
 	const from = Date.now();
-	const seen = await resumed(page(b));
+	const seen = await resumed({ ...page(b), waitMs: 300 });
 	const took = Date.now() - from;
 	expect('the closed run is resumed past two live ones', seen.join() === 'closed', seen);
-	expect('in one wait, not one each', took < 110, took);
+	expect('in one wait, not one each', took < 550, took);
 	live.forEach((r) => r.end());
 }
 
@@ -366,6 +371,45 @@ expect(
 			.join() === 'a,c'
 	);
 	a.end();
+}
+
+{
+	// a key there but unreadable is dropped by the load that claims it
+	const b = browser();
+	b.storage.setItem(runKey('synth', newRunId(1000)), '{truncated');
+	const seen = await resumed(page(b));
+	expect(
+		'an unreadable key: dropped, not resumed',
+		seen.length === 0 && b.storage.length === 0,
+		seen
+	);
+}
+
+{
+	// a duplicated tab's copied list isn't its own; a reload's is
+	const b = browser();
+	const session = new Store();
+	const a = await startRun<Job>('lm', page(b, { session }));
+	a.save({ id: 'a' });
+	const copy = new Store();
+	copy.items = new Map(session.items);
+	forgetInherited(page(b, { session: copy }));
+	forgetInherited(page(b, { session, reloaded: true }));
+	expect('a duplicate owns none', ownRuns('lm', page(b, { session: copy })).length === 0);
+	expect('a reload keeps its own', ownRuns('lm', page(b, { session })).length === 1);
+	a.end();
+}
+
+{
+	// blocked storage: a run goes on unsaved
+	const deps: RunDeps = { storage: NO_STORE, session: NO_STORE, locks: null, reloaded: false };
+	const a = await startRun<Job>('synth', deps);
+	expect(
+		'blocked storage: nothing saved, nothing thrown',
+		!a.save({ id: 'x' }) && a.read() === null
+	);
+	a.clear();
+	await claimRuns('synth', deps, async () => {});
 }
 
 clearInterval(alive);

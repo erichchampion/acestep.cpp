@@ -85,22 +85,58 @@ export interface Run<T> {
 	end(): void;
 }
 
-function listed(session: RunStore): string[] {
+// a list of strings kept under `name` in `store` (a tab's sessionStorage:
+// its runs, its understands): none when unread or unreadable
+export function readList(store: RunStore, name: string): string[] {
 	try {
-		const keys = JSON.parse(session.getItem(SESSION_KEY) ?? '[]');
-		return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : [];
+		const items = JSON.parse(store.getItem(name) ?? '[]');
+		return Array.isArray(items) ? items.filter((k): k is string => typeof k === 'string') : [];
 	} catch {
 		return [];
 	}
 }
 
-function list(session: RunStore, keys: string[]) {
+// the list kept, or gone when empty; full or blocked storage keeps nothing
+export function writeList(store: RunStore, name: string, items: string[]) {
 	try {
-		if (keys.length > 0) session.setItem(SESSION_KEY, JSON.stringify(keys));
-		else session.removeItem(SESSION_KEY);
+		if (items.length > 0) store.setItem(name, JSON.stringify(items));
+		else store.removeItem(name);
 	} catch {
-		// full or blocked: a load without locks then finds none of its own
+		// full or blocked: a load then finds none listed
 	}
+}
+
+const listed = (session: RunStore) => readList(session, SESSION_KEY);
+const list = (session: RunStore, keys: string[]) => writeList(session, SESSION_KEY, keys);
+
+// storage the page can't use (blocked site data): it holds nothing and
+// keeps nothing, so a run goes on unsaved
+export const NO_STORE: RunStore = {
+	length: 0,
+	key: () => null,
+	getItem: () => null,
+	setItem: () => {
+		throw new Error('storage is blocked');
+	},
+	removeItem: () => {}
+};
+
+// A load that isn't a reload starts its tab's list afresh: a duplicated
+// tab's sessionStorage is a copy of its original's, whose runs are still
+// the original's. A same-tab navigation's runs, left unheld, any load claims.
+export function forgetInherited(deps: RunDeps) {
+	if (!deps.reloaded) list(deps.session, []);
+}
+
+// a signal that aborts after `ms`, where AbortSignal.timeout is missing too
+function timeoutSignal(ms: number): AbortSignal {
+	if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+	const controller = new AbortController();
+	setTimeout(
+		() => controller.abort(Object.assign(new Error('timed out'), { name: 'TimeoutError' })),
+		ms
+	);
+	return controller.signal;
 }
 
 function runOf<T>(kind: RunKind, id: string, deps: RunDeps, release: () => void): Run<T> {
@@ -239,7 +275,11 @@ export async function claimRuns<T>(
 		const take = async () => {
 			await before;
 			const value = run.read();
-			if (value == null) return;
+			if (value == null) {
+				// gone while the load waited -- or there but unreadable: dropped
+				run.clear();
+				return;
+			}
 			own(deps.session, key);
 			await resume(run, value);
 		};
@@ -254,7 +294,7 @@ export async function claimRuns<T>(
 		} else {
 			let granted = false;
 			claim = deps.locks
-				.request(key, { signal: AbortSignal.timeout(deps.waitMs ?? CLAIM_WAIT_MS) }, async () => {
+				.request(key, { signal: timeoutSignal(deps.waitMs ?? CLAIM_WAIT_MS) }, async () => {
 					granted = true;
 					await take();
 				})
@@ -275,9 +315,10 @@ export async function claimRuns<T>(
 
 // A key an older page saved for every tab (`ace-job-synth`, `ace-job-lm`),
 // moved to a run of its own for claimRuns to find, as `adopt` reads it (null:
-// dropped), and listed as this tab's. Moved under one lock, so two loads at
-// once can't each make a copy; without locks, only by a reload, the old
-// page's own tab, as the old page resumed it.
+// dropped), and listed as this tab's. Only by a reload -- the old page's own
+// tab, as the old page resumed it: an older page still open in another tab
+// holds no lock a load would wait for, and would be resumed twice. Under one
+// lock, so two reloads at once can't each make a copy.
 export async function adoptOldKey<T>(
 	kind: RunKind,
 	deps: RunDeps,
@@ -299,6 +340,7 @@ export async function adoptOldKey<T>(
 		const id = newRunId(now);
 		if (runOf<T>(kind, id, deps, () => {}).save(value)) own(deps.session, runKey(kind, id));
 	};
+	if (!deps.reloaded) return;
 	if (deps.locks) {
 		try {
 			await deps.locks.request(RUN_PREFIX + 'adopt', {}, async () => move());
@@ -307,5 +349,5 @@ export async function adoptOldKey<T>(
 			// refused: as with no locks
 		}
 	}
-	if (deps.reloaded) move();
+	move();
 }

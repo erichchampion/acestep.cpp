@@ -2,11 +2,16 @@ import type { Song, AceRequest } from './types.js';
 import { lmJobFresh } from './fields.js';
 import {
 	adoptOldKey,
+	forgetInherited,
+	NO_STORE,
+	readList,
+	writeList,
 	claimRuns,
 	ownRuns,
 	startRun,
 	type Run,
 	type RunDeps,
+	type RunStore,
 	type RunKind
 } from './runs.js';
 
@@ -71,13 +76,28 @@ export function deleteSong(id: number): Promise<void> {
 // no live page runs, and a tab's run never writes another's key (runs.ts,
 // cadenza-audio #1344).
 
+// the page's storage, or NO_STORE where its site data is blocked -- whose
+// getter itself throws -- so a run goes on unsaved, as it did before runs
+function storeOf(get: () => Storage): RunStore {
+	try {
+		return get();
+	} catch {
+		return NO_STORE;
+	}
+}
+
+// read once, as the page loads: a load that isn't a reload starts its tab's
+// list of runs afresh (forgetInherited)
+const pageDeps: RunDeps = {
+	storage: storeOf(() => localStorage),
+	session: storeOf(() => sessionStorage),
+	locks: navigator.locks ?? null,
+	reloaded: reloaded()
+};
+forgetInherited(pageDeps);
+
 function runDeps(): RunDeps {
-	return {
-		storage: localStorage,
-		session: sessionStorage,
-		locks: navigator.locks ?? null,
-		reloaded: reloaded()
-	};
+	return pageDeps;
 }
 
 // The saved runs of `kind` no live page runs, each read by `parse` (null:
@@ -235,21 +255,11 @@ const SCANS_KEY = 'ace-scans';
 const SCAN_LOCK_PREFIX = 'ace-scan-';
 
 function scans(): string[] {
-	try {
-		const ids = JSON.parse(sessionStorage.getItem(SCANS_KEY) ?? '[]');
-		return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-	} catch {
-		return [];
-	}
+	return readList(pageDeps.session, SCANS_KEY);
 }
 
 function keepScans(ids: string[]) {
-	try {
-		if (ids.length > 0) sessionStorage.setItem(SCANS_KEY, JSON.stringify(ids));
-		else sessionStorage.removeItem(SCANS_KEY);
-	} catch {
-		// full or blocked: a load then finds none to stop
-	}
+	writeList(pageDeps.session, SCANS_KEY, ids);
 }
 
 // an understand sent: kept, and its lock held until `ended` settles

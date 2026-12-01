@@ -155,12 +155,12 @@ endif()
 # types alone: a value import's './x.js' is a file only the bundler maps to
 # x.ts. Needs no node, so it runs on every host (cadenza-audio #1182).
 add_test(NAME lint-webui-fields-imports
-         COMMAND ${CMAKE_COMMAND} -DFIELDS=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/fields.ts
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-fields-imports.cmake)
+         COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/fields.ts
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-node-imports.cmake)
 # runs.ts too, which runs.test.ts loads the same way (#1344)
 add_test(NAME lint-webui-runs-imports
-         COMMAND ${CMAKE_COMMAND} -DFIELDS=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/runs.ts
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-fields-imports.cmake)
+         COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/runs.ts
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-node-imports.cmake)
 # ace-synth says it leaves a source the task ignores unread, before any
 # model loads (cadenza-audio #1157): a text2music given a --src-audio that
 # does not exist warns, a cover does not. Both then stop at the missing

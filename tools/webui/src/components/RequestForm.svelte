@@ -201,6 +201,10 @@
 	// stored keys -- one for every tab -- hold now (#1344)
 	let lmJobId: string | null = null;
 	let synthJobId: string | null = null;
+	// a Synthesize of this page's runs: its end filters the pending requests
+	// by their places, which a resumed LM result written meanwhile would move
+	// (#1344). A resumed run's synth writes none.
+	let synthesizing = false;
 
 	// each row's Cancel stops its own job: the LM row this tab's LM call and
 	// the cards' understands, which hold the LM buttons too; the synth row
@@ -254,7 +258,7 @@
 		// over -- are stopped, unheard, as a cut-off understand is
 		let lmResumed = false;
 		void claimLmRuns(formNow, async (run, lmJob, finished) => {
-			if (pipelineLocked) return;
+			if (app.lmBusy || app.scans > 0 || synthesizing) return;
 			if (lmResumed) {
 				run.clear();
 				if (!finished) await stopJob(lmJob.id).catch(() => {});
@@ -264,7 +268,9 @@
 			lmJobId = lmJob.id;
 			try {
 				const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
-				await finishLm(run, lmJob, asked, () => (lmResumed = true));
+				await finishLm(run, lmJob, asked);
+				// its results in the form: any more found are stopped
+				lmResumed = true;
 			} catch {
 				// failed or cancelled, its key cleared; or its result fetch
 				// failed, its key kept
@@ -516,21 +522,14 @@
 	// failed or was cancelled is none to resume, cleared, and throws; one
 	// that finished keeps its key until its result is read, held to the form
 	// as it is then and aged from then, so a fetch the network dropped can
-	// still be resumed by a later load (#1344). `finished` is told once the
-	// job has.
-	async function finishLm(
-		run: Run<KeptLmJob>,
-		job: LmJob,
-		asked: AceRequest,
-		finished?: () => void
-	) {
+	// still be resumed by a later load (#1344).
+	async function finishLm(run: Run<KeptLmJob>, job: LmJob, asked: AceRequest) {
 		try {
 			await pollJob(job.id);
 		} catch (e) {
 			run.clear();
 			throw e;
 		}
-		finished?.();
 		markLmJobFinished(run, job, formNow());
 		const results = await jobResultJson(job.id);
 		run.clear();
@@ -605,6 +604,7 @@
 	async function synthesize() {
 		if (pipelineLocked) return;
 		app.synthBusy = true;
+		synthesizing = true;
 		const cancels = app.synthCancels;
 		const usingPending = app.pendingRequests.length > 0;
 		// the requests whose takes came back, by index, so a run stopped
@@ -663,6 +663,7 @@
 				else app.pendingIndex = [...Array(shown).keys()].filter((i) => !made.has(i)).length;
 			}
 			saved?.end();
+			synthesizing = false;
 			app.synthBusy = false;
 			synthJobId = null;
 		}

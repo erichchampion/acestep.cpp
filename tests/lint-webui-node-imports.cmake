@@ -1,5 +1,6 @@
-# fields.ts imports types alone (cadenza-audio #1182). fields.test.ts loads it
-# with Node's own TypeScript support, which strips `import type` and
+# A webui source that a test loads under Node imports types alone: fields.ts
+# (fields.test.ts, cadenza-audio #1182) and runs.ts (runs.test.ts, #1344).
+# The test loads it with Node's own TypeScript support, which strips `import type` and
 # `export type ... from` but resolves any other module a statement names as
 # written -- './x.js', a file only the bundler maps to x.ts -- so a value
 # import would fail the test as ERR_MODULE_NOT_FOUND instead of saying why.
@@ -15,7 +16,7 @@
 # is read with its ${...}, so its prose saying "import(" is a false alarm, a
 # rewording away. A self-check of these rules runs first.
 #
-#   cmake -DFIELDS=<path to fields.ts> -P lint-webui-fields-imports.cmake
+#   cmake -DSOURCE=<path to fields.ts or runs.ts> -P lint-webui-node-imports.cmake
 
 # `var`'s TypeScript as code: every string literal ('', "" or ``) made
 # @str@, every comment a space -- one regex of the four, so whichever starts
@@ -257,22 +258,22 @@ foreach(kind good bad)
     endforeach()
 endforeach()
 
-if(NOT DEFINED FIELDS OR NOT EXISTS "${FIELDS}")
-    message(FATAL_ERROR "lint-webui-fields-imports: FIELDS='${FIELDS}' is not a file")
+if(NOT DEFINED SOURCE OR NOT EXISTS "${SOURCE}")
+    message(FATAL_ERROR "lint-webui-node-imports: SOURCE='${SOURCE}' is not a file")
 endif()
 # the file read, and the test that loads it under Node, named in what's said:
 # fields.ts and fields.test.ts, runs.ts and runs.test.ts (#1344)
-get_filename_component(name "${FIELDS}" NAME)
-get_filename_component(stem "${FIELDS}" NAME_WE)
-file(READ "${FIELDS}" text)
+get_filename_component(name "${SOURCE}" NAME)
+get_filename_component(stem "${SOURCE}" NAME_WE)
+file(READ "${SOURCE}" text)
 set(raw_text "${text}")
 code_only(text)
 value_imports("${text}" "${text_with_strings}" bad)
 raw_value_imports("${raw_text}" raw_bad)
 string(APPEND bad "${raw_bad}")
 if(NOT bad STREQUAL "")
-    message(FATAL_ERROR "lint-webui-fields-imports: ${FIELDS} imports a value, which "
+    message(FATAL_ERROR "lint-webui-node-imports: ${SOURCE} imports a value, which "
                         "${stem}.test.ts cannot load under Node; import types alone, or move "
                         "the value's use out of ${name} (a string shown as @str@):${bad}")
 endif()
-message(STATUS "lint-webui-fields-imports: ${name} imports types alone")
+message(STATUS "lint-webui-node-imports: ${name} imports types alone")
