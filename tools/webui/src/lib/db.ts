@@ -88,13 +88,18 @@ function storeOf(get: () => Storage): RunStore {
 
 // read once, as the page loads: a load that isn't a reload starts its tab's
 // list of runs afresh (forgetInherited)
+const pageLocks = navigator.locks ?? null;
 const pageDeps: RunDeps = {
 	storage: storeOf(() => localStorage),
 	session: storeOf(() => sessionStorage),
-	locks: navigator.locks ?? null,
+	locks: pageLocks,
 	reloaded: reloaded()
 };
 forgetInherited(pageDeps);
+
+// the one key each an older page saved for every tab, adopted as runs
+const OLD_SYNTH_KEY = 'ace-job-synth';
+const OLD_LM_KEY = 'ace-job-lm';
 
 function runDeps(): RunDeps {
 	return pageDeps;
@@ -162,7 +167,7 @@ export function startSynthRun(): Promise<Run<PendingJob>> {
 // every saved synth run no live page runs, newest first, to `resume`, which
 // clears its key (runs.ts' claimRuns); an older page's key first adopted
 export function claimSynthRuns(resume: (run: Run<PendingJob>, job: PendingJob) => Promise<void>) {
-	return claimParsed('synth', 'ace-job-synth', pendingJobOf, resume);
+	return claimParsed('synth', OLD_SYNTH_KEY, pendingJobOf, resume);
 }
 
 // an LM job as it is saved: its id and the LM model it was sent with, for a
@@ -223,7 +228,7 @@ export function claimLmRuns(
 	form: () => string,
 	resume: (run: Run<KeptLmJob>, job: LmJob, finished: boolean) => Promise<void>
 ) {
-	return claimParsed('lm', 'ace-job-lm', keptLmJobOf, async (run, job) => {
+	return claimParsed('lm', OLD_LM_KEY, keptLmJobOf, async (run, job) => {
 		if (job.finished && (job.form !== form() || !lmJobFresh(job.saved, Date.now()))) {
 			run.clear();
 			return;
@@ -265,7 +270,7 @@ function keepScans(ids: string[]) {
 // an understand sent: kept, and its lock held until `ended` settles
 export function scanStarted(id: string, ended: Promise<unknown>) {
 	keepScans([...scans(), id]);
-	navigator.locks
+	pageLocks
 		?.request(SCAN_LOCK_PREFIX + id, () => ended.catch(() => {}))
 		.catch(() => {
 			// locks refused (an opaque origin): the reload rule alone holds
@@ -296,12 +301,12 @@ export async function scansCutOff(): Promise<string[]> {
 	const found = scans();
 	if (found.length === 0) return [];
 	let cut: string[];
-	if (reloaded()) {
+	if (pageDeps.reloaded) {
 		cut = found;
 	} else {
 		let held: Set<string> | null = null;
 		try {
-			const query = await navigator.locks?.query();
+			const query = await pageLocks?.query();
 			if (query) held = new Set((query.held ?? []).map((lock) => lock.name ?? ''));
 		} catch {
 			held = null;

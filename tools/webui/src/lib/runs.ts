@@ -128,15 +128,17 @@ export function forgetInherited(deps: RunDeps) {
 	if (!deps.reloaded) list(deps.session, []);
 }
 
-// a signal that aborts after `ms`, where AbortSignal.timeout is missing too
-function timeoutSignal(ms: number): AbortSignal {
-	if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+// a signal that aborts after `ms`, where AbortSignal.timeout is missing too,
+// and a call that stops its timer once it's no longer waited on
+function timeoutSignal(ms: number): { signal: AbortSignal; done: () => void } {
+	if (typeof AbortSignal.timeout === 'function')
+		return { signal: AbortSignal.timeout(ms), done: () => {} };
 	const controller = new AbortController();
-	setTimeout(
+	const timer = setTimeout(
 		() => controller.abort(Object.assign(new Error('timed out'), { name: 'TimeoutError' })),
 		ms
 	);
-	return controller.signal;
+	return { signal: controller.signal, done: () => clearTimeout(timer) };
 }
 
 function runOf<T>(kind: RunKind, id: string, deps: RunDeps, release: () => void): Run<T> {
@@ -171,7 +173,16 @@ function runOf<T>(kind: RunKind, id: string, deps: RunDeps, release: () => void)
 				listed(deps.session).filter((k) => k !== key)
 			);
 		},
-		end: release
+		end() {
+			release();
+			// a run that saved nothing -- its first send failed -- leaves no
+			// entry in its tab's list
+			if (this.read() == null)
+				list(
+					deps.session,
+					listed(deps.session).filter((k) => k !== key)
+				);
+		}
 	};
 }
 
@@ -293,9 +304,11 @@ export async function claimRuns<T>(
 			claim = unlocked();
 		} else {
 			let granted = false;
+			const wait = timeoutSignal(deps.waitMs ?? CLAIM_WAIT_MS);
 			claim = deps.locks
-				.request(key, { signal: timeoutSignal(deps.waitMs ?? CLAIM_WAIT_MS) }, async () => {
+				.request(key, { signal: wait.signal }, async () => {
 					granted = true;
+					wait.done();
 					await take();
 				})
 				.catch((e) => {

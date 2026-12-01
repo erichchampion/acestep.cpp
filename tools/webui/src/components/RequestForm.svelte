@@ -256,9 +256,13 @@
 		// resumed into the form, unless something else writes it now; any
 		// more a load finds -- each a closed tab's, the form already resumed
 		// over -- are stopped, unheard, as a cut-off understand is
+		// what writes the form or the pending requests as it ends, or reads
+		// them by their places: an LM call, an understand, this page's own
+		// Synthesize. A resume that would write over them is left
+		const formWriting = () => app.lmBusy || app.scans > 0 || synthesizing;
 		let lmResumed = false;
-		void claimLmRuns(formNow, async (run, lmJob, finished) => {
-			if (app.lmBusy || app.scans > 0 || synthesizing) return;
+		const lmClaims = claimLmRuns(formNow, async (run, lmJob, finished) => {
+			if (formWriting()) return;
 			if (lmResumed) {
 				run.clear();
 				if (!finished) await stopJob(lmJob.id).catch(() => {});
@@ -281,16 +285,23 @@
 		});
 
 		// synth: each run's takes kept, and its compositions still to send
-		// put back as pending (cadenza-audio #1162) -- unless an LM call or an
-		// understand, which write the pending requests as they end, runs now:
-		// then they stay saved, for a later load
-		const formWriting = () => app.lmBusy || app.scans > 0;
+		// put back as pending (cadenza-audio #1162) -- once every LM run this
+		// load found has been resumed or left, so none writes its results
+		// over them after, and unless something writes the form now: then
+		// they stay saved, for a later load
+		const restoreRest = async (run: Run<PendingJob>, synthJob: PendingJob) => {
+			if (synthJob.rest?.length) await lmClaims.catch(() => {});
+			if (synthJob.rest?.length && formWriting()) {
+				run.save({ ...synthJob, id: '', tracks: [] });
+				return;
+			}
+			run.clear();
+			restorePending(synthJob.rest);
+		};
 		void claimSynthRuns(async (run, synthJob) => {
 			if (!synthJob.id) {
 				// a run between two of its jobs: none to poll
-				if (formWriting()) return;
-				run.clear();
-				restorePending(synthJob.rest);
+				await restoreRest(run, synthJob);
 				return;
 			}
 			if (app.synthBusy) return;
@@ -305,13 +316,9 @@
 			} catch {
 				// failed, cancelled or unfetched: its key goes, as before
 			} finally {
-				if (synthJob.rest?.length && formWriting()) run.save({ ...synthJob, id: '', tracks: [] });
-				else {
-					run.clear();
-					restorePending(synthJob.rest);
-				}
 				app.synthBusy = false;
 				synthJobId = null;
+				await restoreRest(run, synthJob);
 			}
 		});
 	});

@@ -412,6 +412,20 @@ expect(
 	await claimRuns('synth', deps, async () => {});
 }
 
+{
+	// a run that saved nothing leaves no entry in its tab's list; one saved
+	// and kept for a later load stays this tab's
+	const b = browser();
+	const deps = page(b);
+	const failed = await startRun<Job>('synth', deps);
+	failed.end();
+	const kept = await startRun<Job>('synth', deps);
+	kept.save({ id: 'kept' });
+	kept.end();
+	const list = JSON.parse(deps.session.getItem('ace-runs') ?? '[]');
+	expect('only the saved run is listed', list.join() === runKey('synth', kept.id), list);
+}
+
 clearInterval(alive);
 if (failed) {
 	console.error(`${failed} failed`);
