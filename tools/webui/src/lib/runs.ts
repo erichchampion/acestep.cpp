@@ -184,74 +184,128 @@ function savedIds(storage: RunStore, kind: RunKind): string[] {
 	return ids.sort().reverse();
 }
 
-// every saved run of `kind`, newest first, unclaimed: for a look at their
-// values, not a resume
-export function savedRuns<T>(kind: RunKind, deps: RunDeps): Run<T>[] {
-	return savedIds(deps.storage, kind).map((id) => runOf<T>(kind, id, deps, () => {}));
+// every saved run of `kind` this tab lists as its own -- started here, or
+// claimed here -- newest first, unclaimed: for a look at their values, not a
+// resume. Another tab's are its own to keep or clear.
+export function ownRuns<T>(kind: RunKind, deps: RunDeps): Run<T>[] {
+	const mine = new Set(listed(deps.session));
+	return savedIds(deps.storage, kind)
+		.filter((id) => mine.has(runKey(kind, id)))
+		.map((id) => runOf<T>(kind, id, deps, () => {}));
+}
+
+// How old another tab's run may grow before a load without locks drops its
+// key: no lock says whether its page still runs it, and no load of another
+// tab would ever claim it. Far longer than any run.
+export const STALE_RUN_MS = 24 * 60 * 60 * 1000;
+
+// when run `id` started, from its id (newRunId's)
+function startedAt(id: string): number {
+	const t = parseInt(id.split('-')[0], 36);
+	return Number.isFinite(t) ? t : 0;
+}
+
+function own(session: RunStore, key: string) {
+	const keys = listed(session);
+	if (!keys.includes(key)) list(session, [...keys, key]);
 }
 
 function waited(e: unknown): boolean {
 	return e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
 }
 
-// Each saved run of `kind` that no live page runs, newest first and one at a
-// time, handed to `resume` with its value as read inside its lock, which is
-// held until `resume` settles. A run whose key went while the load waited is
-// skipped. `resume` owns its run's key from there: it clears it, or leaves it
-// for a later load. A run whose lock isn't free within the wait is another
-// page's, and left.
+// Each saved run of `kind` that no live page runs, handed to `resume` with
+// its value as read inside its lock, which is held until `resume` settles.
+// Every run's lock is asked for at once, so a load waits once however many
+// runs other pages hold; the resumes go one at a time, newest first. A run
+// whose key went while the load waited is skipped. A claimed run is listed as
+// this tab's, and `resume` owns its key from there: it clears it, or leaves
+// it for a later load. A run whose lock isn't free within the wait is another
+// page's, and left. Without locks -- none, or refused (an opaque origin) --
+// a reload resumes the runs its tab lists, and another tab's run past
+// STALE_RUN_MS is dropped.
 export async function claimRuns<T>(
 	kind: RunKind,
 	deps: RunDeps,
-	resume: (run: Run<T>, value: T) => Promise<void>
+	resume: (run: Run<T>, value: T) => Promise<void>,
+	now = Date.now()
 ): Promise<void> {
 	const mine = new Set(listed(deps.session));
-	for (const id of savedIds(deps.storage, kind)) {
+	let turn: Promise<unknown> = Promise.resolve();
+	const claims = savedIds(deps.storage, kind).map((id) => {
 		const run = runOf<T>(kind, id, deps, () => {});
-		if (!deps.locks) {
-			if (!deps.reloaded || !mine.has(runKey(kind, id))) continue;
+		const key = runKey(kind, id);
+		const before = turn;
+		const take = async () => {
+			await before;
 			const value = run.read();
-			if (value != null) await resume(run, value);
-			continue;
+			if (value == null) return;
+			own(deps.session, key);
+			await resume(run, value);
+		};
+		const unlocked = async () => {
+			if (deps.reloaded && mine.has(key)) return take();
+			if (!mine.has(key) && now - startedAt(id) > STALE_RUN_MS) run.clear();
+			await before;
+		};
+		let claim: Promise<unknown>;
+		if (!deps.locks) {
+			claim = unlocked();
+		} else {
+			let granted = false;
+			claim = deps.locks
+				.request(key, { signal: AbortSignal.timeout(deps.waitMs ?? CLAIM_WAIT_MS) }, async () => {
+					granted = true;
+					await take();
+				})
+				.catch((e) => {
+					// refused before it was asked for: as with no locks
+					if (!granted && !waited(e)) return unlocked();
+					// waited out -- another page runs it -- or resume's own failure,
+					// which it says itself; the next waits its turn either way
+					if (granted) console.warn('ace: a saved job could not be resumed', e);
+					return before;
+				});
 		}
-		try {
-			await deps.locks.request(
-				runKey(kind, id),
-				{ signal: AbortSignal.timeout(deps.waitMs ?? CLAIM_WAIT_MS) },
-				async () => {
-					const value = run.read();
-					if (value != null) await resume(run, value);
-				}
-			);
-		} catch (e) {
-			// waited out: another page runs it. Anything else is resume's own,
-			// which it says itself
-			if (!waited(e)) console.warn('ace: a saved job could not be resumed', e);
-		}
-	}
+		turn = claim.catch(() => {});
+		return claim;
+	});
+	await Promise.allSettled(claims);
 }
 
 // A key an older page saved for every tab (`ace-job-synth`, `ace-job-lm`),
 // moved to a run of its own for claimRuns to find, as `adopt` reads it (null:
-// dropped). Listed as this tab's, so a reload without locks resumes it as
-// the old page did.
-export function adoptOldKey<T>(
+// dropped), and listed as this tab's. Moved under one lock, so two loads at
+// once can't each make a copy; without locks, only by a reload, the old
+// page's own tab, as the old page resumed it.
+export async function adoptOldKey<T>(
 	kind: RunKind,
 	deps: RunDeps,
 	oldKey: string,
 	adopt: (raw: string) => T | null,
 	now = Date.now()
 ) {
-	let raw: string | null = null;
-	try {
-		raw = deps.storage.getItem(oldKey);
-		deps.storage.removeItem(oldKey);
-	} catch {
-		return;
+	const move = () => {
+		let raw: string | null = null;
+		try {
+			raw = deps.storage.getItem(oldKey);
+			if (raw == null) return;
+			deps.storage.removeItem(oldKey);
+		} catch {
+			return;
+		}
+		const value = adopt(raw);
+		if (value == null) return;
+		const id = newRunId(now);
+		if (runOf<T>(kind, id, deps, () => {}).save(value)) own(deps.session, runKey(kind, id));
+	};
+	if (deps.locks) {
+		try {
+			await deps.locks.request(RUN_PREFIX + 'adopt', {}, async () => move());
+			return;
+		} catch {
+			// refused: as with no locks
+		}
 	}
-	const value = raw == null ? null : adopt(raw);
-	if (value == null) return;
-	const id = newRunId(now);
-	if (runOf<T>(kind, id, deps, () => {}).save(value))
-		list(deps.session, [...listed(deps.session), runKey(kind, id)]);
+	if (deps.reloaded) move();
 }

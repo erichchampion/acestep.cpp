@@ -11,10 +11,12 @@ import {
 	claimRuns,
 	newRunId,
 	runKey,
-	savedRuns,
+	ownRuns,
+	STALE_RUN_MS,
 	startRun,
 	type Run,
 	type RunDeps,
+	type RunKind,
 	type RunLocks,
 	type RunStore
 } from '../src/lib/runs.ts';
@@ -91,6 +93,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // page's would: this does, until the checks are done
 const alive = setInterval(() => {}, 1000);
 
+// the saved runs' keys of `kind`
+function keys(b: ReturnType<typeof browser>, kind: RunKind): string[] {
+	return [...b.storage.items.keys()].filter((k) => k.startsWith(runKey(kind, '')));
+}
+
 function browser() {
 	return { storage: new Store(), locks: new Locks() };
 }
@@ -139,7 +146,7 @@ expect(
 	const second = resumed(page(b), 20);
 	const both = [...(await first), ...(await second)];
 	expect('a closed tab’s run is resumed by one of two racing loads', both.length === 1, both);
-	expect('and its key is gone', savedRuns('synth', page(b)).length === 0);
+	expect('and its key is gone', keys(b, 'synth').length === 0);
 }
 
 {
@@ -196,7 +203,7 @@ expect(
 	for (const r of [old, recent, lm]) r.end();
 	const seen = await resumed(page(b));
 	expect('newest first, the synth runs alone', seen.join() === 'recent,old', seen);
-	expect('the LM run left', savedRuns<Job>('lm', deps)[0]?.read()?.id === 'lm');
+	expect('the LM run left', keys(b, 'lm').length === 1);
 }
 
 {
@@ -232,17 +239,133 @@ expect(
 }
 
 {
-	// an older page's shared key: moved to a run of its own, then resumed
+	// an older page's shared key: moved to a run of its own, once however
+	// many loads race for it, then resumed
 	const b = browser();
 	b.storage.setItem('ace-job-synth', JSON.stringify({ id: 'legacy' }));
 	b.storage.setItem('ace-job-lm', 'not json');
 	const deps = page(b, { reloaded: true });
-	adoptOldKey<Job>('synth', deps, 'ace-job-synth', (raw) => JSON.parse(raw));
-	adoptOldKey<Job>('lm', deps, 'ace-job-lm', () => null);
-	expect('the old keys are gone', b.storage.length === 1, [...b.storage.items.keys()]);
+	await Promise.all([
+		adoptOldKey<Job>('synth', deps, 'ace-job-synth', (raw) => JSON.parse(raw)),
+		adoptOldKey<Job>('synth', page(b), 'ace-job-synth', (raw) => JSON.parse(raw)),
+		adoptOldKey<Job>('lm', deps, 'ace-job-lm', () => null)
+	]);
+	expect('the old keys are gone, one copy made', b.storage.length === 1, [
+		...b.storage.items.keys()
+	]);
 	const seen = await resumed(deps);
 	expect('an adopted key is resumed', seen.join() === 'legacy', seen);
-	expect('one adopt reads as nothing is dropped', savedRuns('lm', deps).length === 0);
+	expect('one adopt reads as nothing is dropped', keys(b, 'lm').length === 0);
+
+	// without locks, only a reload adopts: the old page's own tab
+	b.storage.setItem('ace-job-synth', JSON.stringify({ id: 'legacy' }));
+	await adoptOldKey<Job>('synth', page(b, { locks: false }), 'ace-job-synth', (raw) =>
+		JSON.parse(raw)
+	);
+	expect('no locks, no reload: not adopted', b.storage.getItem('ace-job-synth') !== null);
+}
+
+{
+	// a load waits once, however many runs other pages hold: the locks are
+	// asked for at once, and the resumes go in turn
+	const b = browser();
+	const live = [
+		await startRun<Job>('synth', page(b), 3000),
+		await startRun<Job>('synth', page(b), 2000)
+	];
+	live.forEach((r, i) => r.save({ id: `live${i}` }));
+	const closed = await startRun<Job>('synth', page(b), 1000);
+	closed.save({ id: 'closed' });
+	closed.end();
+	const from = Date.now();
+	const seen = await resumed(page(b));
+	const took = Date.now() - from;
+	expect('the closed run is resumed past two live ones', seen.join() === 'closed', seen);
+	expect('in one wait, not one each', took < 110, took);
+	live.forEach((r) => r.end());
+}
+
+{
+	// resumes go one at a time, newest first, though both locks are free
+	const b = browser();
+	const deps = page(b);
+	for (const [at, id] of [
+		[1000, 'old'],
+		[2000, 'new']
+	] as const) {
+		const r = await startRun<Job>('synth', deps, at);
+		r.save({ id });
+		r.end();
+	}
+	const order: string[] = [];
+	let running = 0;
+	let overlapped = false;
+	await claimRuns<Job>('synth', page(b), async (run, job) => {
+		if (running++ > 0) overlapped = true;
+		order.push(job.id);
+		await sleep(15);
+		running--;
+		run.clear();
+	});
+	expect('one resume at a time, newest first', order.join() === 'new,old' && !overlapped, order);
+}
+
+{
+	// locks refused (an opaque origin): as with no locks
+	const b = browser();
+	const session = new Store();
+	const refusing: RunLocks = {
+		request: () => Promise.reject(Object.assign(new Error('refused'), { name: 'SecurityError' }))
+	};
+	const deps: RunDeps = { ...page(b, { session, reloaded: true }), locks: refusing };
+	const a = await startRun<Job>('synth', deps);
+	a.save({ id: 'unheld' });
+	const seen = await resumed(deps);
+	expect('refused locks: a reload resumes its own run', seen.join() === 'unheld', seen);
+}
+
+{
+	// without locks, another tab's run past STALE_RUN_MS is dropped; a
+	// fresh one, and this tab's own, are left
+	const b = browser();
+	const mine = new Store();
+	const now = 10 * STALE_RUN_MS;
+	const stale = await startRun<Job>('synth', page(b, { locks: false }), now - STALE_RUN_MS - 1);
+	const fresh = await startRun<Job>('synth', page(b, { locks: false }), now - 1000);
+	const own = await startRun<Job>('synth', page(b, { locks: false, session: mine }), 0);
+	for (const r of [stale, fresh, own]) r.save({ id: r.id });
+	await claimRuns<Job>('synth', page(b, { locks: false, session: mine }), async () => {}, now);
+	expect(
+		'no locks: only another tab’s stale run is dropped',
+		stale.read() === null && fresh.read() !== null && own.read() !== null
+	);
+}
+
+{
+	// a tab's own runs: started or claimed here, not another tab's
+	const b = browser();
+	const mine = page(b);
+	const other = page(b);
+	const a = await startRun<Job>('lm', mine);
+	const c = await startRun<Job>('lm', other);
+	a.save({ id: 'a' });
+	c.save({ id: 'c' });
+	expect(
+		'own runs: this tab’s alone',
+		ownRuns<Job>('lm', mine)
+			.map((r) => r.read()?.id)
+			.join() === 'a'
+	);
+	c.end();
+	await claimRuns<Job>('lm', mine, async () => {});
+	expect(
+		'a claimed run is this tab’s too',
+		ownRuns<Job>('lm', mine)
+			.map((r) => r.read()?.id)
+			.sort()
+			.join() === 'a,c'
+	);
+	a.end();
 }
 
 clearInterval(alive);

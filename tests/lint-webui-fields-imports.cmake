@@ -260,6 +260,10 @@ endforeach()
 if(NOT DEFINED FIELDS OR NOT EXISTS "${FIELDS}")
     message(FATAL_ERROR "lint-webui-fields-imports: FIELDS='${FIELDS}' is not a file")
 endif()
+# the file read, and the test that loads it under Node, named in what's said:
+# fields.ts and fields.test.ts, runs.ts and runs.test.ts (#1344)
+get_filename_component(name "${FIELDS}" NAME)
+get_filename_component(stem "${FIELDS}" NAME_WE)
 file(READ "${FIELDS}" text)
 set(raw_text "${text}")
 code_only(text)
@@ -268,7 +272,7 @@ raw_value_imports("${raw_text}" raw_bad)
 string(APPEND bad "${raw_bad}")
 if(NOT bad STREQUAL "")
     message(FATAL_ERROR "lint-webui-fields-imports: ${FIELDS} imports a value, which "
-                        "fields.test.ts cannot load under Node; import types alone, or move "
-                        "the value's use out of fields.ts (a string shown as @str@):${bad}")
+                        "${stem}.test.ts cannot load under Node; import types alone, or move "
+                        "the value's use out of ${name} (a string shown as @str@):${bad}")
 endif()
-message(STATUS "lint-webui-fields-imports: fields.ts imports types alone")
+message(STATUS "lint-webui-fields-imports: ${name} imports types alone")

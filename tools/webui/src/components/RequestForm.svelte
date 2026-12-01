@@ -28,6 +28,7 @@
 		clearFinishedLmJobs,
 		scansCutOff,
 		type KeptLmJob,
+		type LmJob,
 		type PendingJob
 	} from '../lib/db.js';
 	import type { Run } from '../lib/runs.js';
@@ -242,48 +243,31 @@
 		});
 		// the LM jobs and synth runs no live page runs -- a reload's, a closed
 		// tab's -- each claimed by this page before it is resumed, so a tab
-		// never resumes another live tab's (#1344). A job this page starts
-		// meanwhile goes first: one found then is left for a later load.
+		// never resumes another live tab's (#1344). The claims wait a little
+		// for a reload's old page to let go, so a job this page started
+		// meanwhile may be running: what would write over it is left, its key
+		// kept for a later load.
 		//
 		// LM: its results recorded with the model it was sent with. One is
-		// resumed into the form; any more a load finds -- each a closed
-		// tab's, the form already resumed over -- are stopped, unheard, as a
-		// cut-off understand is
+		// resumed into the form, unless something else writes it now; any
+		// more a load finds -- each a closed tab's, the form already resumed
+		// over -- are stopped, unheard, as a cut-off understand is
 		let lmResumed = false;
 		void claimLmRuns(formNow, async (run, lmJob, finished) => {
-			const lmId = lmJob.id;
-			if (app.lmBusy) return;
+			if (pipelineLocked) return;
 			if (lmResumed) {
 				run.clear();
-				if (!finished) await stopJob(lmId).catch(() => {});
+				if (!finished) await stopJob(lmJob.id).catch(() => {});
 				return;
 			}
-			lmResumed = true;
-			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
 			app.lmBusy = true;
-			lmJobId = lmId;
+			lmJobId = lmJob.id;
 			try {
-				// as lmCall: a job that failed or was cancelled is cleared, and
-				// one whose result fetch fails keeps its key for the next load
-				try {
-					await pollJob(lmId);
-				} catch {
-					run.clear();
-					return;
-				}
-				// finished, as lmCall marks it: a fetch that fails keeps a key
-				// held to this form, aged from its finish
-				markLmJobFinished(run, lmJob, formNow());
-				const results = await jobResultJson(lmId);
-				run.clear();
-				// as lmCall: no result leaves the pending requests as they are
-				if (results.length > 0) {
-					app.pendingRequests = results.map((r) => composedOf(r, asked));
-					app.pendingIndex = 0;
-					setRequest(withCurrentSettings(results[0], app.request));
-				}
+				const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
+				await finishLm(run, lmJob, asked, () => (lmResumed = true));
 			} catch {
-				// a result fetch that failed: its key kept
+				// failed or cancelled, its key cleared; or its result fetch
+				// failed, its key kept
 			} finally {
 				app.lmBusy = false;
 				lmJobId = null;
@@ -291,10 +275,14 @@
 		});
 
 		// synth: each run's takes kept, and its compositions still to send
-		// put back as pending (cadenza-audio #1162)
+		// put back as pending (cadenza-audio #1162) -- unless an LM call or an
+		// understand, which write the pending requests as they end, runs now:
+		// then they stay saved, for a later load
+		const formWriting = () => app.lmBusy || app.scans > 0;
 		void claimSynthRuns(async (run, synthJob) => {
 			if (!synthJob.id) {
 				// a run between two of its jobs: none to poll
+				if (formWriting()) return;
 				run.clear();
 				restorePending(synthJob.rest);
 				return;
@@ -311,8 +299,11 @@
 			} catch {
 				// failed, cancelled or unfetched: its key goes, as before
 			} finally {
-				run.clear();
-				restorePending(synthJob.rest);
+				if (synthJob.rest?.length && formWriting()) run.save({ ...synthJob, id: '', tracks: [] });
+				else {
+					run.clear();
+					restorePending(synthJob.rest);
+				}
 				app.synthBusy = false;
 				synthJobId = null;
 			}
@@ -519,6 +510,38 @@
 		loadPending(next);
 	}
 
+	// An LM job run to its end, a call's or a resumed one's: polled, and its
+	// results put in the form, `asked` -- what it was sent, whose LM model
+	// they record -- composing them. Its run's key goes with it: a job that
+	// failed or was cancelled is none to resume, cleared, and throws; one
+	// that finished keeps its key until its result is read, held to the form
+	// as it is then and aged from then, so a fetch the network dropped can
+	// still be resumed by a later load (#1344). `finished` is told once the
+	// job has.
+	async function finishLm(
+		run: Run<KeptLmJob>,
+		job: LmJob,
+		asked: AceRequest,
+		finished?: () => void
+	) {
+		try {
+			await pollJob(job.id);
+		} catch (e) {
+			run.clear();
+			throw e;
+		}
+		finished?.();
+		markLmJobFinished(run, job, formNow());
+		const results = await jobResultJson(job.id);
+		run.clear();
+		// no result leaves the pending requests as they are
+		if (results.length > 0) {
+			app.pendingRequests = results.map((r) => composedOf(r, asked));
+			app.pendingIndex = 0;
+			setRequest(withCurrentSettings(results[0], app.request));
+		}
+	}
+
 	// shared: call an LM endpoint via the job system and load results into the form.
 	async function lmCall(fn: (req: AceRequest) => Promise<string>) {
 		if (pipelineLocked) return;
@@ -539,26 +562,9 @@
 			}
 			// its own key, held by this page while it runs (#1344)
 			run = await startLmRun();
-			run.save({ id: jobId, lm_model: req.lm_model });
-			// a job that failed or was cancelled is none to resume; one that
-			// finished keeps its key until its result is read, so a fetch
-			// the network dropped can still be resumed by a reload (#1344)
-			try {
-				await pollJob(jobId);
-			} catch (e) {
-				run.clear();
-				throw e;
-			}
-			// finished: a key kept from here for a dropped fetch is held to this
-			// form, and aged from now
-			markLmJobFinished(run, { id: jobId, lm_model: req.lm_model }, formNow());
-			const results = await jobResultJson(jobId);
-			run.clear();
-			if (results.length > 0) {
-				app.pendingRequests = results.map((r) => composedOf(r, req));
-				app.pendingIndex = 0;
-				setRequest(withCurrentSettings(results[0], app.request));
-			}
+			const job = { id: jobId, lm_model: req.lm_model };
+			run.save(job);
+			await finishLm(run, job, req);
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {

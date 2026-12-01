@@ -1,6 +1,14 @@
 import type { Song, AceRequest } from './types.js';
 import { lmJobFresh } from './fields.js';
-import { adoptOldKey, claimRuns, savedRuns, startRun, type Run, type RunDeps } from './runs.js';
+import {
+	adoptOldKey,
+	claimRuns,
+	ownRuns,
+	startRun,
+	type Run,
+	type RunDeps,
+	type RunKind
+} from './runs.js';
 
 const DB_NAME = 'ace-songs';
 const DB_VERSION = 1;
@@ -72,6 +80,33 @@ function runDeps(): RunDeps {
 	};
 }
 
+// The saved runs of `kind` no live page runs, each read by `parse` (null:
+// its key dropped) and handed to `resume` (runs.ts' claimRuns); an older
+// page's shared key, `oldKey`, adopted first, read the same way -- as JSON,
+// or as the bare text an older page saved.
+async function claimParsed<T>(
+	kind: RunKind,
+	oldKey: string,
+	parse: (value: unknown) => T | null,
+	resume: (run: Run<T>, value: T) => Promise<void>
+) {
+	const deps = runDeps();
+	await adoptOldKey(kind, deps, oldKey, (raw) => {
+		let value: unknown = null;
+		try {
+			value = JSON.parse(raw);
+		} catch {
+			// bare text
+		}
+		return parse(value) ?? parse(raw);
+	});
+	await claimRuns<unknown>(kind, deps, async (run, value) => {
+		const parsed = parse(value);
+		if (parsed == null) run.clear();
+		else await resume(run as Run<T>, parsed);
+	});
+}
+
 // a synth run's job as saved: its id and track metadata for proper SongCard
 // creation -- no id between two of a run's jobs
 export interface PendingJob {
@@ -107,19 +142,7 @@ export function startSynthRun(): Promise<Run<PendingJob>> {
 // every saved synth run no live page runs, newest first, to `resume`, which
 // clears its key (runs.ts' claimRuns); an older page's key first adopted
 export function claimSynthRuns(resume: (run: Run<PendingJob>, job: PendingJob) => Promise<void>) {
-	const deps = runDeps();
-	adoptOldKey('synth', deps, 'ace-job-synth', (raw) => {
-		try {
-			return pendingJobOf(JSON.parse(raw));
-		} catch {
-			return null;
-		}
-	});
-	return claimRuns<unknown>('synth', deps, async (run, value) => {
-		const job = pendingJobOf(value);
-		if (job) await resume(run as Run<PendingJob>, job);
-		else run.clear();
-	});
+	return claimParsed('synth', 'ace-job-synth', pendingJobOf, resume);
 }
 
 // an LM job as it is saved: its id and the LM model it was sent with, for a
@@ -180,30 +203,21 @@ export function claimLmRuns(
 	form: () => string,
 	resume: (run: Run<KeptLmJob>, job: LmJob, finished: boolean) => Promise<void>
 ) {
-	const deps = runDeps();
-	adoptOldKey('lm', deps, 'ace-job-lm', (raw) => {
-		try {
-			return keptLmJobOf(JSON.parse(raw)) ?? keptLmJobOf(raw);
-		} catch {
-			return keptLmJobOf(raw);
-		}
-	});
-	return claimRuns<unknown>('lm', deps, async (run, value) => {
-		const job = keptLmJobOf(value);
-		if (!job || (job.finished && (job.form !== form() || !lmJobFresh(job.saved, Date.now())))) {
+	return claimParsed('lm', 'ace-job-lm', keptLmJobOf, async (run, job) => {
+		if (job.finished && (job.form !== form() || !lmJobFresh(job.saved, Date.now()))) {
 			run.clear();
 			return;
 		}
-		await resume(run as Run<KeptLmJob>, { id: job.id, lm_model: job.lm_model }, !!job.finished);
+		await resume(run, { id: job.id, lm_model: job.lm_model }, !!job.finished);
 	});
 }
 
 // a synth sent, or the pending requests written: a finished LM job's kept
-// result is not resumed over the form after the form has gone. A running
-// job's key is left
+// result -- this tab's; another tab's kept key it leaves, which a claim
+// still holds to the form it finished over -- is not resumed over the form
+// after the form has gone. A running job's key is left
 export function clearFinishedLmJobs() {
-	const deps = runDeps();
-	for (const run of savedRuns<unknown>('lm', deps))
+	for (const run of ownRuns<unknown>('lm', runDeps()))
 		if (keptLmJobOf(run.read())?.finished) run.clear();
 }
 
