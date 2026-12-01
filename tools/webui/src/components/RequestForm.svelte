@@ -255,14 +255,21 @@
 		// LM: its results recorded with the model it was sent with. One is
 		// resumed into the form, unless something else writes it now; any
 		// more a load finds -- each a closed tab's, the form already resumed
-		// over -- are stopped, unheard, as a cut-off understand is
-		// what writes the form or the pending requests as it ends, or reads
+		// over -- are stopped, unheard, as a cut-off understand is.
+		//
+		// What writes the form or the pending requests as it ends, or reads
 		// them by their places: an LM call, an understand, this page's own
 		// Synthesize. A resume that would write over them is left
 		const formWriting = () => app.lmBusy || app.scans > 0 || synthesizing;
 		let lmResumed = false;
 		const lmClaims = claimLmRuns(formNow, async (run, lmJob, finished) => {
-			if (formWriting()) return;
+			// a running job is left for a later load; a finished one's kept
+			// result is dropped, as a Synthesize or a new composition drops
+			// this tab's own: the form has moved on past it (#1344 item 14)
+			if (formWriting()) {
+				if (finished) run.clear();
+				return;
+			}
 			if (lmResumed) {
 				run.clear();
 				if (!finished) await stopJob(lmJob.id).catch(() => {});
