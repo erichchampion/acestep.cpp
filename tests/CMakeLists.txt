@@ -133,6 +133,10 @@ endif()
 if(ACESTEP_NODE_USABLE)
     add_test(NAME test-webui-fields
              COMMAND ${ACESTEP_NODE} ${PROJECT_SOURCE_DIR}/tools/webui/test/fields.test.ts)
+    # a page's saved runs, each claimed by its lock before a load resumes it
+    # (cadenza-audio #1344)
+    add_test(NAME test-webui-runs
+             COMMAND ${ACESTEP_NODE} ${PROJECT_SOURCE_DIR}/tools/webui/test/runs.test.ts)
 else()
     if(ACESTEP_NODE)
         set(ACESTEP_NODE_WHY "node ${ACESTEP_NODE_VERSION} does not strip TypeScript (22.18 to 22.x, or 23.6 and later)")
@@ -143,12 +147,19 @@ else()
     add_test(NAME test-webui-fields
              COMMAND sh -c "echo 'test-webui-fields: ${ACESTEP_NODE_WHY}' >&2; exit 77")
     set_tests_properties(test-webui-fields PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME test-webui-runs
+             COMMAND sh -c "echo 'test-webui-runs: ${ACESTEP_NODE_WHY}' >&2; exit 77")
+    set_tests_properties(test-webui-runs PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 # fields.test.ts imports fields.ts as Node finds it, so fields.ts may import
 # types alone: a value import's './x.js' is a file only the bundler maps to
 # x.ts. Needs no node, so it runs on every host (cadenza-audio #1182).
 add_test(NAME lint-webui-fields-imports
          COMMAND ${CMAKE_COMMAND} -DFIELDS=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/fields.ts
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-fields-imports.cmake)
+# runs.ts too, which runs.test.ts loads the same way (#1344)
+add_test(NAME lint-webui-runs-imports
+         COMMAND ${CMAKE_COMMAND} -DFIELDS=${PROJECT_SOURCE_DIR}/tools/webui/src/lib/runs.ts
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lint-webui-fields-imports.cmake)
 # ace-synth says it leaves a source the task ignores unread, before any
 # model loads (cadenza-audio #1157): a text2music given a --src-audio that

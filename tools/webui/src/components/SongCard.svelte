@@ -22,7 +22,7 @@
 		jobResultLatents,
 		cancelJob
 	} from '../lib/api.js';
-	import { putSong, clearFinishedLmJob } from '../lib/db.js';
+	import { putSong, clearFinishedLmJobs } from '../lib/db.js';
 	import type { AceRequest, AceTaskInfo, Song } from '../lib/types.js';
 	import { displaySongName } from '../lib/songName.js';
 	import {
@@ -268,7 +268,7 @@
 			app.pendingIndex = 0;
 			// the pending requests written: a kept LM result is not resumed over
 			// them by a reload (#1344)
-			clearFinishedLmJob();
+			clearFinishedLmJobs();
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {

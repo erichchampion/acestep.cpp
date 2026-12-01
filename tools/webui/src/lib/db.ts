@@ -1,5 +1,6 @@
 import type { Song, AceRequest } from './types.js';
 import { lmJobFresh } from './fields.js';
+import { adoptOldKey, claimRuns, savedRuns, startRun, type Run, type RunDeps } from './runs.js';
 
 const DB_NAME = 'ace-songs';
 const DB_VERSION = 1;
@@ -57,9 +58,22 @@ export function deleteSong(id: number): Promise<void> {
 	return tx('readwrite', (s) => s.delete(id)) as Promise<void>;
 }
 
-// pending jobs: saved before polling starts, cleared on completion.
-// stores the job ID and track metadata for proper SongCard creation.
+// A synth run's and an LM call's jobs: each run saved under a key of its
+// own and held by a lock while its page runs it, so a load resumes only runs
+// no live page runs, and a tab's run never writes another's key (runs.ts,
+// cadenza-audio #1344).
 
+function runDeps(): RunDeps {
+	return {
+		storage: localStorage,
+		session: sessionStorage,
+		locks: navigator.locks ?? null,
+		reloaded: reloaded()
+	};
+}
+
+// a synth run's job as saved: its id and track metadata for proper SongCard
+// creation -- no id between two of a run's jobs
 export interface PendingJob {
 	id: string;
 	name: string;
@@ -78,45 +92,34 @@ export interface PendingJob {
 	rest?: AceRequest[];
 }
 
-// false when storage is full or blocked: the job runs on, unsaved, and a
-// reload has no key to resume (cadenza-audio #1162)
-export function saveJob(key: string, job: PendingJob | string): boolean {
-	const val = typeof job === 'string' ? job : JSON.stringify(job);
-	try {
-		localStorage.setItem('ace-job-' + key, val);
-		return true;
-	} catch (e) {
-		console.warn('ace: could not save the job', e);
-		return false;
-	}
+function pendingJobOf(value: unknown): PendingJob | null {
+	if (!value || typeof value !== 'object') return null;
+	const job = value as PendingJob;
+	return typeof job.id === 'string' && Array.isArray(job.tracks) ? job : null;
 }
 
-export function loadJob(key: string): PendingJob | null {
-	const raw = localStorage.getItem('ace-job-' + key);
-	if (!raw) return null;
-	try {
-		return JSON.parse(raw);
-	} catch {
-		return null;
-	}
+// a synth run started: its key saved, cleared and its lock let go by the
+// caller
+export function startSynthRun(): Promise<Run<PendingJob>> {
+	return startRun<PendingJob>('synth', runDeps());
 }
 
-export function loadJobId(key: string): string | null {
-	const raw = localStorage.getItem('ace-job-' + key);
-	if (!raw) return null;
-	// a saved job's id, or a bare id as an older page saved it -- one that
-	// reads as JSON (all digits, say) is still that id (#1344)
-	try {
-		const parsed = JSON.parse(raw);
-		if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string') return parsed.id;
-	} catch {
-		// a bare id
-	}
-	return raw;
-}
-
-export function clearJob(key: string) {
-	localStorage.removeItem('ace-job-' + key);
+// every saved synth run no live page runs, newest first, to `resume`, which
+// clears its key (runs.ts' claimRuns); an older page's key first adopted
+export function claimSynthRuns(resume: (run: Run<PendingJob>, job: PendingJob) => Promise<void>) {
+	const deps = runDeps();
+	adoptOldKey('synth', deps, 'ace-job-synth', (raw) => {
+		try {
+			return pendingJobOf(JSON.parse(raw));
+		} catch {
+			return null;
+		}
+	});
+	return claimRuns<unknown>('synth', deps, async (run, value) => {
+		const job = pendingJobOf(value);
+		if (job) await resume(run as Run<PendingJob>, job);
+		else run.clear();
+	});
 }
 
 // an LM job as it is saved: its id and the LM model it was sent with, for a
@@ -129,26 +132,18 @@ export interface LmJob {
 
 // what a saved LM job's key holds beside the job: once the job has finished
 // -- its key kept for a result fetch that failed -- the time it finished and
-// the form's content as it was then. A call marks or clears the key only
-// while it holds the call's own job, so another tab's call -- the key is
-// one for every tab -- never marks or clears this one's.
-interface KeptLmJob extends LmJob {
+// the form's content as it was then
+export interface KeptLmJob extends LmJob {
 	finished?: boolean;
 	saved?: number;
 	form?: string;
 }
 
-function keptLmJob(): KeptLmJob | null {
-	const raw = localStorage.getItem('ace-job-lm');
-	if (!raw) return null;
-	let parsed: unknown = null;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		// a bare id, as an older page saved it
-	}
-	if (!parsed || typeof parsed !== 'object') return { id: raw };
-	const job = parsed as Record<string, unknown>;
+// a saved LM job, or a bare id as an older page saved it
+function keptLmJobOf(value: unknown): KeptLmJob | null {
+	if (typeof value === 'string') return value ? { id: value } : null;
+	if (!value || typeof value !== 'object') return null;
+	const job = value as Record<string, unknown>;
 	if (typeof job.id !== 'string') return null;
 	return {
 		id: job.id,
@@ -159,61 +154,57 @@ function keptLmJob(): KeptLmJob | null {
 	};
 }
 
-// a write the page goes on past should storage be full or blocked, as the
-// form's own save does: a key not kept is a resume not offered, never a
-// result not fetched (#1344)
-function keep(job: KeptLmJob) {
-	try {
-		localStorage.setItem('ace-job-lm', JSON.stringify(job));
-	} catch {
-		// full or blocked
-	}
-}
-
-// a job sent: its key, running
-export function saveLmJob(job: LmJob) {
-	keep(job);
+// an LM call started: its key saved, cleared and its lock let go by the
+// caller
+export function startLmRun(): Promise<Run<KeptLmJob>> {
+	return startRun<KeptLmJob>('lm', runDeps());
 }
 
 // a job finished, its result still to be read: its key kept with the time
-// and `form`, the form's content as it is now, for loadLmJob to hold a
-// resume to
-// -- unless the key holds another job, or this one already finished, whose
-// time and form a resume keeps rather than re-stamps
-export function markLmJobFinished(job: LmJob, form: string) {
-	const kept = keptLmJob();
-	if (kept?.id !== job.id || kept.finished) return;
-	keep({ ...job, finished: true, saved: Date.now(), form });
+// and `form`, the form's content as it is now, for a load to hold a resume
+// to -- unless it already finished, a resume's, whose time and form a
+// resume keeps rather than re-stamps
+export function markLmJobFinished(run: Run<KeptLmJob>, job: LmJob, form: string) {
+	if (keptLmJobOf(run.read())?.finished) return;
+	run.save({ ...job, finished: true, saved: Date.now(), form });
 }
 
-// the key cleared, while it holds job `id`: a call's own end clears its own
-export function clearLmJob(id: string) {
-	if (keptLmJob()?.id === id) clearJob('lm');
-}
-
-// the saved LM job to resume into `form`, the form's content now, or none.
-// A running job -- or one an older page saved, with no finish said -- is
-// resumed however long it has queued. A finished one is resumed only while
-// the form is the one it finished over and within KEPT_LM_JOB_MS of its
-// finish: past either, the form has moved on -- typed, rolled, loaded,
+// Every saved LM job no live page runs, newest first, to `resume` -- which
+// clears its key -- with `form()`, the form's content when the job is
+// claimed. A running job -- or one an older page saved, with no finish said
+// -- is resumed however long it has queued. A finished one is resumed only
+// while the form is the one it finished over and within KEPT_LM_JOB_MS of
+// its finish: past either, the form has moved on -- typed, rolled, loaded,
 // reset, in this tab or another -- and its key is dropped (#1344).
-export function loadLmJob(form: string): LmJob | null {
-	const job = keptLmJob();
-	if (!job) {
-		clearJob('lm');
-		return null;
-	}
-	if (job.finished && (job.form !== form || !lmJobFresh(job.saved, Date.now()))) {
-		clearJob('lm');
-		return null;
-	}
-	return { id: job.id, lm_model: job.lm_model };
+export function claimLmRuns(
+	form: () => string,
+	resume: (run: Run<KeptLmJob>, job: LmJob, finished: boolean) => Promise<void>
+) {
+	const deps = runDeps();
+	adoptOldKey('lm', deps, 'ace-job-lm', (raw) => {
+		try {
+			return keptLmJobOf(JSON.parse(raw)) ?? keptLmJobOf(raw);
+		} catch {
+			return keptLmJobOf(raw);
+		}
+	});
+	return claimRuns<unknown>('lm', deps, async (run, value) => {
+		const job = keptLmJobOf(value);
+		if (!job || (job.finished && (job.form !== form() || !lmJobFresh(job.saved, Date.now())))) {
+			run.clear();
+			return;
+		}
+		await resume(run as Run<KeptLmJob>, { id: job.id, lm_model: job.lm_model }, !!job.finished);
+	});
 }
 
-// a synth sent: a finished job's kept result is not resumed over the form
-// after the form has gone; a running job's key, another tab's, is left
-export function clearFinishedLmJob() {
-	if (keptLmJob()?.finished) clearJob('lm');
+// a synth sent, or the pending requests written: a finished LM job's kept
+// result is not resumed over the form after the form has gone. A running
+// job's key is left
+export function clearFinishedLmJobs() {
+	const deps = runDeps();
+	for (const run of savedRuns<unknown>('lm', deps))
+		if (keptLmJobOf(run.read())?.finished) run.clear();
 }
 
 // A card's understand while it runs (cadenza-audio #1344): its id kept in

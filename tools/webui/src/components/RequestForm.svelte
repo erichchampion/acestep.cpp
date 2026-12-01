@@ -20,17 +20,17 @@
 	import {
 		putSong,
 		getAllSongs,
-		saveJob,
-		loadJob,
-		clearJob,
-		saveLmJob,
-		loadLmJob,
+		startLmRun,
+		startSynthRun,
+		claimLmRuns,
+		claimSynthRuns,
 		markLmJobFinished,
-		clearFinishedLmJob,
-		clearLmJob,
+		clearFinishedLmJobs,
 		scansCutOff,
+		type KeptLmJob,
 		type PendingJob
 	} from '../lib/db.js';
+	import type { Run } from '../lib/runs.js';
 	import {
 		TASK_LABELS,
 		SINGLE_TRACK_TASKS,
@@ -240,69 +240,83 @@
 			if (failed > 0)
 				toast(`${analyses(failed)} the last page load cut off couldn't be stopped and may run on.`);
 		});
-		// LM job, its results recorded with the model it was sent with
-		const lmJob = loadLmJob(formNow());
-		if (lmJob) {
+		// the LM jobs and synth runs no live page runs -- a reload's, a closed
+		// tab's -- each claimed by this page before it is resumed, so a tab
+		// never resumes another live tab's (#1344). A job this page starts
+		// meanwhile goes first: one found then is left for a later load.
+		//
+		// LM: its results recorded with the model it was sent with. One is
+		// resumed into the form; any more a load finds -- each a closed
+		// tab's, the form already resumed over -- are stopped, unheard, as a
+		// cut-off understand is
+		let lmResumed = false;
+		void claimLmRuns(formNow, async (run, lmJob, finished) => {
 			const lmId = lmJob.id;
+			if (app.lmBusy) return;
+			if (lmResumed) {
+				run.clear();
+				if (!finished) await stopJob(lmId).catch(() => {});
+				return;
+			}
+			lmResumed = true;
 			const asked = { caption: '', lm_model: lmJob.lm_model } as AceRequest;
 			app.lmBusy = true;
 			lmJobId = lmId;
-			// as lmCall: a job that failed or was cancelled is cleared, and
-			// one whose result fetch fails keeps its key for the next load
-			pollJob(lmId)
-				.catch((e) => {
-					clearLmJob(lmId);
-					throw e;
-				})
-				.then(() => {
-					// finished, as lmCall marks it: a fetch that fails keeps a key
-					// held to this form, aged from its finish
-					markLmJobFinished({ id: lmId, lm_model: lmJob.lm_model }, formNow());
-					return jobResultJson(lmId);
-				})
-				.then((results) => {
-					clearLmJob(lmId);
-					// as lmCall: no result leaves the pending requests as they are
-					if (results.length > 0) {
-						app.pendingRequests = results.map((r) => composedOf(r, asked));
-						app.pendingIndex = 0;
-						setRequest(withCurrentSettings(results[0], app.request));
-					}
-				})
-				.catch(() => {})
-				.finally(() => {
-					app.lmBusy = false;
-					lmJobId = null;
-				});
-		}
+			try {
+				// as lmCall: a job that failed or was cancelled is cleared, and
+				// one whose result fetch fails keeps its key for the next load
+				try {
+					await pollJob(lmId);
+				} catch {
+					run.clear();
+					return;
+				}
+				// finished, as lmCall marks it: a fetch that fails keeps a key
+				// held to this form, aged from its finish
+				markLmJobFinished(run, lmJob, formNow());
+				const results = await jobResultJson(lmId);
+				run.clear();
+				// as lmCall: no result leaves the pending requests as they are
+				if (results.length > 0) {
+					app.pendingRequests = results.map((r) => composedOf(r, asked));
+					app.pendingIndex = 0;
+					setRequest(withCurrentSettings(results[0], app.request));
+				}
+			} catch {
+				// a result fetch that failed: its key kept
+			} finally {
+				app.lmBusy = false;
+				lmJobId = null;
+			}
+		});
 
-		// synth job, and its run's compositions still to send, put back as
-		// pending (cadenza-audio #1162)
-		const synthJob = loadJob('synth');
-		if (synthJob && !synthJob.id) {
-			// a run between two of its jobs: none to poll
-			clearJob('synth');
-			restorePending(synthJob.rest);
-		} else if (synthJob) {
+		// synth: each run's takes kept, and its compositions still to send
+		// put back as pending (cadenza-audio #1162)
+		void claimSynthRuns(async (run, synthJob) => {
+			if (!synthJob.id) {
+				// a run between two of its jobs: none to poll
+				run.clear();
+				restorePending(synthJob.rest);
+				return;
+			}
+			if (app.synthBusy) return;
 			app.synthBusy = true;
 			synthJobId = synthJob.id;
-			pollJob(synthJob.id)
-				.then(() => {
-					synthJobId = null;
-					return jobResultBlobs(synthJob.id);
-				})
-				.then(async ({ audios, latents }) => {
-					await keepTakes(audios, latents, synthJob.tracks, synthJob);
-					app.songs = (await getAllSongs()).reverse();
-				})
-				.catch(() => {})
-				.finally(() => {
-					clearJob('synth');
-					restorePending(synthJob.rest);
-					app.synthBusy = false;
-					synthJobId = null;
-				});
-		}
+			try {
+				await pollJob(synthJob.id);
+				synthJobId = null;
+				const { audios, latents } = await jobResultBlobs(synthJob.id);
+				await keepTakes(audios, latents, synthJob.tracks, synthJob);
+				app.songs = (await getAllSongs()).reverse();
+			} catch {
+				// failed, cancelled or unfetched: its key goes, as before
+			} finally {
+				run.clear();
+				restorePending(synthJob.rest);
+				app.synthBusy = false;
+				synthJobId = null;
+			}
+		});
 	});
 
 	function reset() {
@@ -510,6 +524,7 @@
 		if (pipelineLocked) return;
 		app.lmBusy = true;
 		const cancels = app.lmCancels;
+		let run: Run<KeptLmJob> | null = null;
 		try {
 			const req = buildRequest();
 			req.audio_codes = '';
@@ -522,21 +537,23 @@
 				toast('Cancelled');
 				return;
 			}
-			saveLmJob({ id: jobId, lm_model: req.lm_model });
+			// its own key, held by this page while it runs (#1344)
+			run = await startLmRun();
+			run.save({ id: jobId, lm_model: req.lm_model });
 			// a job that failed or was cancelled is none to resume; one that
 			// finished keeps its key until its result is read, so a fetch
 			// the network dropped can still be resumed by a reload (#1344)
 			try {
 				await pollJob(jobId);
 			} catch (e) {
-				clearLmJob(jobId);
+				run.clear();
 				throw e;
 			}
 			// finished: a key kept from here for a dropped fetch is held to this
 			// form, and aged from now
-			markLmJobFinished({ id: jobId, lm_model: req.lm_model }, formNow());
+			markLmJobFinished(run, { id: jobId, lm_model: req.lm_model }, formNow());
 			const results = await jobResultJson(jobId);
-			clearLmJob(jobId);
+			run.clear();
 			if (results.length > 0) {
 				app.pendingRequests = results.map((r) => composedOf(r, req));
 				app.pendingIndex = 0;
@@ -545,6 +562,7 @@
 		} catch (e: unknown) {
 			toast(e instanceof Error ? e.message : String(e));
 		} finally {
+			run?.end();
 			app.lmBusy = false;
 			lmJobId = null;
 		}
@@ -586,6 +604,7 @@
 		// the requests whose takes came back, by index, so a run stopped
 		// partway keeps pending only those still to make
 		const made = new Set<number>();
+		let saved: Run<PendingJob> | null = null;
 		try {
 			savePending();
 			const reqs: AceRequest[] = usingPending
@@ -618,7 +637,9 @@
 				}
 				batches.push({ batch, pending: indices.map((i) => reqs[i]) });
 			}
-			await runSynthGroups(batches, runOfForm(), cancels, (g) => {
+			// the run's own key, held by this page while it runs (#1344)
+			saved = await startSynthRun();
+			await runSynthGroups(batches, runOfForm(), saved, cancels, (g) => {
 				for (const i of groups[g]) made.add(i);
 			});
 		} catch (e: unknown) {
@@ -635,6 +656,7 @@
 				else if (made.has(shown)) loadPending(0);
 				else app.pendingIndex = [...Array(shown).keys()].filter((i) => !made.has(i)).length;
 			}
+			saved?.end();
 			app.synthBusy = false;
 			synthJobId = null;
 		}
@@ -731,6 +753,7 @@
 	async function runSynthGroups(
 		groups: SynthGroup[],
 		run: SynthRun,
+		saved: Run<PendingJob>,
 		cancels: number,
 		done?: (group: number) => void
 	) {
@@ -740,7 +763,7 @@
 			// a Cancel pressed between two jobs stops the rest, and leaves no
 			// key: what it stopped is still pending here
 			if (app.synthCancels !== cancels) {
-				clearJob('synth');
+				saved.clear();
 				toast('Cancelled');
 				return;
 			}
@@ -752,7 +775,7 @@
 				(run.readsSource && run.srcSongId != null && !srcSong) ||
 				(run.refSongId != null && !refSong)
 			) {
-				clearJob('synth');
+				saved.clear();
 				throw new Error(
 					g > 0
 						? 'A card this synth sends was deleted: the rest of it was not sent.'
@@ -778,12 +801,12 @@
 					: await synthSubmit(toSend, run.format);
 			// sent: a finished LM job's kept result is not resumed over the form
 			// after the form has gone (#1344)
-			clearFinishedLmJob();
+			clearFinishedLmJobs();
 			synthJobId = jobId;
 			// a Cancel pressed while it uploaded: stopped now, its id known, and
 			// no key left for a reload to resume
 			if (app.synthCancels !== cancels) {
-				clearJob('synth');
+				saved.clear();
 				await cancelJob(jobId);
 				toast('Cancelled');
 				return;
@@ -796,12 +819,12 @@
 				request: r
 			}));
 			const job = { name: run.name, format: run.format, variant: run.variant };
-			saveJob('synth', { id: jobId, ...job, tracks, rest: restAfter(g) });
+			saved.save({ id: jobId, ...job, tracks, rest: restAfter(g) });
 			// as lmCall: a job that failed or was cancelled is none to resume
 			try {
 				await pollJob(jobId);
 			} catch (e) {
-				clearJob('synth');
+				saved.clear();
 				throw e;
 			}
 			// done: a Cancel now has no job to stop
@@ -810,13 +833,13 @@
 			// kept, the key goes: to the next job's, or one with no job that
 			// holds what is still to send, or none
 			const rest = restAfter(g);
-			if (rest.length > 0) saveJob('synth', { id: '', ...job, tracks: [], rest });
-			else clearJob('synth');
+			if (rest.length > 0) saved.save({ id: '', ...job, tracks: [], rest });
+			else saved.clear();
 			// first take first, as the cards list them
 			app.songs.unshift(...(await keepTakes(audios, latents, tracks, run)).reverse());
 			done?.(g);
 		}
-		clearJob('synth');
+		saved.clear();
 	}
 
 	function clearMetadata() {
