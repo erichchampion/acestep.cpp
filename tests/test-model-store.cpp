@@ -2373,7 +2373,8 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
     }
     // A run given its reference as latents reads three segments of them
     // (cadenza-audio #1173): a long one cropped to them, a short one repeated
-    // to them (#1180), none the silence frame -- seen through the test hook,
+    // to them (#1180), none the silence latent's first 750 frames, as
+    // upstream's (#1180) -- seen through the test hook,
     // since a run given latents hands none back. Cancelled at its DiT's first
     // poll, after the timbre encode.
     {
@@ -2387,8 +2388,9 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
         // first float: 3000 frames, thirds of 1000, each 250 centred, 375
         // in; 100 frames repeated to 800, thirds of 266, 266 and 268, the
         // segments at 8, 274 and 541 of the repeat, the reference's 8, 74, 41.
+        float silence_heads[3] = { NAN, NAN, NAN };
         for (const Case & c : { Case{ 4 * read, read, { 375, 1375, 2375 } }, Case{ 100, read, { 8, 74, 41 } },
-                                Case{ 0, 1, { -1, -1, -1 } } }) {
+                                Case{ 0, ACE_TIMBRE_SILENCE_FRAMES, { -1, -1, -1 } } }) {
             const int  ref_frames = c.frames, want = c.want;
             AceRequest r;
             request_init(&r);
@@ -2414,13 +2416,14 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
                         ref_frames, ace_test_last_timbre_frames(), want, dit_polls - polls);
                 rc = 1;
             }
-            // None: the silence frame alone, its first float a number, no
-            // second or third segment.
-            if (!ref_frames && (!std::isfinite(ace_test_last_timbre_segment_head(0)) ||
-                                !std::isnan(ace_test_last_timbre_segment_head(1)) ||
-                                !std::isnan(ace_test_last_timbre_segment_head(2)))) {
-                fprintf(stderr, "[Test] FAIL: no reference did not read the silence frame alone\n");
-                rc = 1;
+            // None: the silence latent's 750 frames, every segment's first
+            // float a number -- kept, for the silent reference below.
+            for (int k = 0; !ref_frames && k < 3; k++) {
+                silence_heads[k] = ace_test_last_timbre_segment_head(k);
+                if (!std::isfinite(silence_heads[k])) {
+                    fprintf(stderr, "[Test] FAIL: no reference read no silence frame for segment %d\n", k);
+                    rc = 1;
+                }
             }
             for (int k = 0; ref_frames && k < 3; k++) {
                 if (ace_test_last_timbre_segment_head(k) != (float) c.heads[k]) {
@@ -2429,6 +2432,34 @@ static int scenario_failed_encodes(const char * text_enc_path, const char * dit_
                             ref_frames, k, ace_test_last_timbre_segment_head(k), c.heads[k]);
                     rc = 1;
                 }
+            }
+        }
+        // A reference of silence is none (#1180, upstream's is_silence): its
+        // encode is skipped, and it reads the same 750 silence frames.
+        {
+            AceRequest r;
+            request_init(&r);
+            r.caption   = "a short test";
+            r.duration  = (float) seconds;
+            r.seed      = 1;
+            r.task_type = "text2music";
+            const int            len = 5 * ACE_SAMPLE_RATE;
+            std::vector<float>   quiet((size_t) len * ACE_AUDIO_CHANNELS, 0.0f);
+            AceSynthBatchRefusal why;
+            const int            polls = dit_polls;
+            AceSynthJob * job = ace_synth_job_run_dit(synth, &r, NULL, 0, NULL, 0, quiet.data(), len, NULL, 0, 1,
+                                                      cancel, nullptr, &why);
+            if (job) {
+                ace_synth_job_free(job);
+            }
+            bool same = ace_test_last_timbre_frames() == ACE_TIMBRE_SILENCE_FRAMES;
+            for (int k = 0; k < 3; k++) {
+                same = same && ace_test_last_timbre_segment_head(k) == silence_heads[k];
+            }
+            if (dit_polls != polls + 1 || !same) {
+                fprintf(stderr, "[Test] FAIL: a silent ref_audio read %d timbre frames, not no reference's %d\n",
+                        ace_test_last_timbre_frames(), ACE_TIMBRE_SILENCE_FRAMES);
+                rc = 1;
             }
         }
     }

@@ -77,6 +77,13 @@ inline constexpr int ACE_TIMBRE_SEGMENT_SAMPLES = 10 * ACE_SAMPLE_RATE;
 inline constexpr int ACE_TIMBRE_SEGMENT_FRAMES  = ACE_TIMBRE_SEGMENT_SAMPLES / ACE_LATENT_HOP;
 inline constexpr int ACE_TIMBRE_SEGMENTS        = 3;
 inline constexpr int ACE_TIMBRE_READ_SAMPLES    = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_SAMPLES;
+// What the timbre encoder reads with no reference, or one silent or whose
+// encode failed: the silence latent's first 750 frames, 30 s -- upstream's
+// infer_refer_latent (silence_latent[:, :750, :]), not one frame. The
+// encoder attends across every frame before taking frame 0, so the two
+// condition differently (cadenza-audio #1180).
+inline constexpr int ACE_TIMBRE_SILENCE_FRAMES  = ACE_TIMBRE_SEGMENTS * ACE_TIMBRE_SEGMENT_FRAMES;
+static_assert(ACE_TIMBRE_SILENCE_FRAMES == 750, "upstream's no-reference timbre is 750 frames");
 
 // A reference's interleaved stereo samples, malloc'd, cut to what its timbre
 // encode reads (timbre_crop at ACE_TIMBRE_SEGMENT_SAMPLES): one longer than

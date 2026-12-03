@@ -505,6 +505,14 @@ static void record_timbre(const SynthState & s) {
     }
 }
 
+// The timbre of no reference: upstream's 750 silence frames
+// (ACE_TIMBRE_SILENCE_FRAMES, cadenza-audio #1180).
+static void timbre_silence(const AceSynth * ctx, SynthState & s) {
+    s.S_ref_timbre = ACE_TIMBRE_SILENCE_FRAMES;
+    s.timbre_feats.assign(ctx->meta->silence_full.data(),
+                          ctx->meta->silence_full.data() + (size_t) ACE_TIMBRE_SILENCE_FRAMES * 64);
+}
+
 // 0 on success (including the deliberate fall-back to silence when a ref_audio
 // encode *fails*), -1 if the run was cancelled during the ref encode -- so the
 // caller aborts rather than silently generating with silence timbre.
@@ -512,8 +520,9 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
     // Timbre features from ref.audio or ref.latents (independent of src).
     // Two paths converge into s.timbre_feats: pre-encoded latents skip the
     // VAE encoder entirely, raw audio takes the encoder path. Latents win
-    // when both are set. Without either input the timbre falls back to a
-    // single silence frame, disabling timbre conditioning.
+    // when both are set. Without either input -- or with audio that is all
+    // silence, or whose encode failed -- the timbre is the silence latent's
+    // first 750 frames, as upstream's (cadenza-audio #1180).
     // Either is cropped first to what the timbre path reads (#1147): an
     // hour's reference costs 30 s of encode, not an hour's.
     if (ref.has_latents()) {
@@ -526,13 +535,22 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
                 latent_frames_sec(ref.T_latent), s.S_ref_timbre);
         return 0;
     }
+    // A reference of silence is no reference, as upstream reads one that is
+    // all zeros: its encode is skipped (cadenza-audio #1180).
+    if (ref.has_audio() && std::all_of(ref.audio, ref.audio + (size_t) ref.len * ACE_AUDIO_CHANNELS,
+                                       [](float x) { return x == 0.0f; })) {
+        fprintf(stderr, "[Encode-Timbre] ref_audio: %.1fs of silence, read as none, VAE encode skipped\n",
+                samples_sec(ref.len));
+        timbre_silence(ctx, s);
+        record_timbre(s);
+        return 0;
+    }
     if (ref.has_audio()) {
         s.timer.reset();
         VAEEncoder * ref_vae = store_require_vae_enc(ctx->store, ctx->vae_enc_key);
         if (!ref_vae) {
             fprintf(stderr, "[Encode-Timbre] WARNING: store_require_vae_enc failed, using silence\n");
-            s.S_ref_timbre = 1;
-            s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
+            timbre_silence(ctx, s);
             record_timbre(s);
             return 0;
         }
@@ -560,8 +578,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
                 return -1;
             }
             fprintf(stderr, "[Encode-Timbre] WARNING: ref_audio encode failed, using silence\n");
-            s.S_ref_timbre = 1;
-            s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
+            timbre_silence(ctx, s);
         } else {
             s.S_ref_timbre   = T_ref;
             s.timbre_feats.assign(ref_lat_buf.data(), ref_lat_buf.data() + (size_t) T_ref * 64);
@@ -570,8 +587,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
                     s.timer.ms());
         }
     } else {
-        s.S_ref_timbre = 1;
-        s.timbre_feats.assign(ctx->meta->silence_full.data(), ctx->meta->silence_full.data() + 64);
+        timbre_silence(ctx, s);
     }
     record_timbre(s);
     return 0;
