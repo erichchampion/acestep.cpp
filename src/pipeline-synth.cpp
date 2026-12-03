@@ -541,7 +541,9 @@ static bool pinned_encode_src_and_timbre(AceSynth *         ctx,
     const bool  have_src_audio   = src.has_audio();
     const bool  have_src_latents = src.has_latents();
     const bool  have_src         = src.given();
-    const bool  have_ref_audio   = ref.has_audio();
+    // A silent reference is none (cadenza-audio #1180): no encoder is pinned
+    // for it, and ops_encode_timbre reads it as the silence latent.
+    const bool  have_ref_audio   = ref.has_audio() && !ref.silent_audio();
     // A source past a run's most frames is refused here, before the pin
     // loads the encoder or the encode spends minutes on it -- for every synth
     // task, as ops_resolve_T would refuse its T after (cadenza-audio #1144).

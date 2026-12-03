@@ -7,6 +7,8 @@
 
 #include "audio-frames.h"
 
+#include <algorithm>
+
 // One of a run's inputs as its caller gave it: audio (len samples a channel)
 // or latents (T_latent frames), either, both or neither (#1057). The ops
 // that encode a source take it whole (#1093); a reference's timbre encode
@@ -19,6 +21,14 @@ struct SynthInput {
     int           T_latent = 0;
 
     bool has_audio() const { return audio && len > 0; }
+
+    // Audio given that is all zeros: a timbre reference of it is none, as
+    // upstream reads one (cadenza-audio #1180) -- read by the encode and by
+    // the pin that would load the encoder for it. Scans until a sample isn't.
+    bool silent_audio() const {
+        return has_audio() && std::all_of(audio, audio + (size_t) len * ACE_AUDIO_CHANNELS,
+                                          [](float x) { return x == 0.0f; });
+    }
 
     bool has_latents() const { return latents && T_latent > 0; }
 

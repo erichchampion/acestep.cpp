@@ -537,8 +537,7 @@ int ops_encode_timbre(const AceSynth * ctx, const SynthInput & ref, SynthState &
     }
     // A reference of silence is no reference, as upstream reads one that is
     // all zeros: its encode is skipped (cadenza-audio #1180).
-    if (ref.has_audio() && std::all_of(ref.audio, ref.audio + (size_t) ref.len * ACE_AUDIO_CHANNELS,
-                                       [](float x) { return x == 0.0f; })) {
+    if (ref.silent_audio()) {
         fprintf(stderr, "[Encode-Timbre] ref_audio: %.1fs of silence, read as none, VAE encode skipped\n",
                 samples_sec(ref.len));
         timbre_silence(ctx, s);
